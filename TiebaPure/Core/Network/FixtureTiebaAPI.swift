@@ -1,5 +1,5 @@
 #if DEBUG
-import Darwin
+import CoreFoundation
 import Foundation
 
 enum FixtureScenario: String {
@@ -84,29 +84,31 @@ struct FixtureTiebaAPI: TiebaAPIService {
         return page == 1 ? personalizedFixtureThreads : []
     }
 
+    @MainActor
     private func waitForHomeRefreshSignal(named signal: String) async throws {
-        var token: Int32 = 0
-        guard notify_register_check(signal, &token) == 0 else {
-            throw CocoaError(.coderInvalidValue)
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let name = CFNotificationName(rawValue: signal as CFString)
+        let gate = FixtureHomeRefreshSignal()
+        let observer = Unmanaged.passUnretained(gate).toOpaque()
+        CFNotificationCenterAddObserver(
+            center, observer,
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                Unmanaged<FixtureHomeRefreshSignal>.fromOpaque(observer).takeUnretainedValue().markReceived()
+            },
+            name.rawValue, nil, .deliverImmediately
+        )
+        defer {
+            CFNotificationCenterRemoveObserver(center, observer, name, nil)
+            withExtendedLifetime(gate) {}
         }
-        defer { notify_cancel(token) }
 
-        // The notification check token starts with an initial change. Drain
-        // it before waiting for the runner to observe and exercise the hold.
-        var changed: Int32 = 0
-        guard notify_check(token, &changed) == 0 else {
-            throw CocoaError(.coderInvalidValue)
-        }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(90))
-        while clock.now < deadline {
+        while gate.wasReceived == false {
+            guard clock.now < deadline else { throw URLError(.timedOut) }
             try await Task.sleep(for: .milliseconds(50))
-            guard notify_check(token, &changed) == 0 else {
-                throw CocoaError(.coderInvalidValue)
-            }
-            if changed != 0 { return }
         }
-        throw URLError(.timedOut)
     }
 
     func followedForums(account: Account) async throws -> [Forum] {
@@ -1257,6 +1259,19 @@ struct FixtureTiebaAPI: TiebaAPIService {
                 previewSubposts: previewSubposts
             )
         }
+    }
+}
+
+private final class FixtureHomeRefreshSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var received = false
+
+    var wasReceived: Bool {
+        lock.withLock { received }
+    }
+
+    func markReceived() {
+        lock.withLock { received = true }
     }
 }
 
