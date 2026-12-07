@@ -470,6 +470,15 @@ struct ForumThreadsView: View {
         .contentShape(Rectangle())
     }
 
+    private var forumNavigationClearance: CGFloat {
+        if #available(iOS 26.0, *) {
+            // Leave room for the floating inline controls above the entire
+            // follow button hit target. This gap scrolls away with the banner.
+            return TiebaPureTheme.Spacing.lg
+        }
+        return 0
+    }
+
     private var forumThreadsScrollView: some View {
         let presentation = ForumPinnedPresentationPolicy.presentation(
             threads: threads,
@@ -480,6 +489,7 @@ struct ForumThreadsView: View {
         return ScrollView {
             VStack(spacing: 0) {
                 forumHeader
+                    .padding(.top, forumNavigationClearance)
                 categoryPicker
 
                 Divider()

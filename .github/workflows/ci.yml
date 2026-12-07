@@ -18,13 +18,75 @@ env:
   DERIVED_DATA: /tmp/TiebaPureDerivedData
 
 jobs:
+  compile-simulator:
+    # Use the same runner pool for compile and all XCTest consumers. The
+    # override can switch all of them to the hosted macos-26 (arm64) pool.
+    runs-on: ${{ vars.TIEBA_CI_RUNNER || 'macos-26-intel' }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Build one simulator test product for all lanes
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          case "$arch" in x86_64|arm64) ;; *) echo "Unsupported simulator host: $arch"; exit 1 ;; esac
+          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED_DATA" \
+            build-for-testing ARCHS="$arch" ONLY_ACTIVE_ARCH=NO
+
+      - name: Verify and archive relocatable XCTest products
+        run: |
+          set -euo pipefail
+          products="$DERIVED_DATA/Build/Products"
+          arch="$(uname -m)"
+          python3 scripts/ci-simulator-products.py "$products" --prepare
+          /usr/bin/lipo "$products/Debug-iphonesimulator/TiebaPure.app/TiebaPure" -verify_arch "$arch"
+          /usr/bin/lipo "$products/Debug-iphonesimulator/TiebaPureUITests-Runner.app/TiebaPureUITests-Runner" -verify_arch "$arch"
+          printf '%s\n' "$arch" > "$products/ci-host-architecture.txt"
+          xcodebuild -version > "$products/ci-xcode-version.txt"
+          # Keep all products and their relative hierarchy, permissions,
+          # and symlinks. GitHub artifacts alone do not preserve file modes.
+          tar -cf "$RUNNER_TEMP/simulator-xctest-products.tar" -C "$products" .
+
+      - name: Share compiled simulator products with current-run test lanes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: simulator-xctest-products
+          path: ${{ runner.temp }}/simulator-xctest-products.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 3
+          overwrite: true
+
   device:
+    needs: compile-simulator
     # Standard hosted Intel runner has the same pinned Xcode + simulator runtimes.
     # Change TIEBA_CI_RUNNER to macos-26 to use the arm64 host pool when desired.
     runs-on: ${{ vars.TIEBA_CI_RUNNER || 'macos-26-intel' }}
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Download current-run simulator test products
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: simulator-xctest-products
+          path: ${{ runner.temp }}/simulator-xctest-artifact
+
+      - name: Restore and verify simulator test products
+        run: |
+          set -euo pipefail
+          # Deliberately use a different path to verify relocation.
+          products="$RUNNER_TEMP/simulator-xctest-products"
+          mkdir -p "$products"
+          tar -xf "$RUNNER_TEMP/simulator-xctest-artifact/simulator-xctest-products.tar" -C "$products"
+          test "$(cat "$products/ci-host-architecture.txt")" = "$(uname -m)"
+          xcodebuild -version | diff -u "$products/ci-xcode-version.txt" -
+          python3 scripts/ci-simulator-products.py "$products"
+          echo "XCTEST_PRODUCTS=$products" >> "$GITHUB_ENV"
 
       - name: Boot iPhone simulator
         run: |
@@ -39,17 +101,15 @@ jobs:
 
       - name: Unit tests
         run: |
-          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
-            -configuration Debug \
+          xcodebuild -xctestrun "$XCTEST_PRODUCTS/TiebaPure-ci.xctestrun" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
-            -derivedDataPath "$DERIVED_DATA" \
             -parallel-testing-enabled NO \
-            test -only-testing:TiebaPureTests \
+            test-without-building -only-testing:TiebaPureTests \
             -skip-testing:TiebaPureTests/AnonymousLiveSmokeTests
 
       - name: Verify iOS 16 compatibility linkage
         run: |
-          APP="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/TiebaPure.app"
+          APP="$XCTEST_PRODUCTS/Debug-iphonesimulator/TiebaPure.app"
           APP_BINARY="$APP/TiebaPure.debug.dylib"
           if [ ! -f "$APP_BINARY" ]; then
             APP_BINARY="$APP/TiebaPure"
@@ -111,6 +171,7 @@ jobs:
           retention-days: 7
 
   phone:
+    needs: compile-simulator
     strategy:
       fail-fast: false
       matrix:
@@ -119,9 +180,27 @@ jobs:
     # Standard hosted Intel runner has the same pinned Xcode + simulator runtimes.
     # Change TIEBA_CI_RUNNER to macos-26 to use the arm64 host pool when desired.
     runs-on: ${{ vars.TIEBA_CI_RUNNER || 'macos-26-intel' }}
-    timeout-minutes: 70
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Download current-run simulator test products
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: simulator-xctest-products
+          path: ${{ runner.temp }}/simulator-xctest-artifact
+
+      - name: Restore and verify simulator test products
+        run: |
+          set -euo pipefail
+          # Deliberately use a different path to verify relocation.
+          products="$RUNNER_TEMP/simulator-xctest-products"
+          mkdir -p "$products"
+          tar -xf "$RUNNER_TEMP/simulator-xctest-artifact/simulator-xctest-products.tar" -C "$products"
+          test "$(cat "$products/ci-host-architecture.txt")" = "$(uname -m)"
+          xcodebuild -version | diff -u "$products/ci-xcode-version.txt" -
+          python3 scripts/ci-simulator-products.py "$products"
+          echo "XCTEST_PRODUCTS=$products" >> "$GITHUB_ENV"
 
       - name: Boot iPhone simulator
         run: |
@@ -190,13 +269,11 @@ jobs:
           esac
           filters=()
           for test in "${tests[@]}"; do filters+=("-only-testing:TiebaPureUITests/TiebaPureUITests/$test"); done
-          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
-            -configuration Debug \
+          xcodebuild -xctestrun "$XCTEST_PRODUCTS/TiebaPure-ci.xctestrun" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
-            -derivedDataPath "$DERIVED_DATA" \
             -resultBundlePath "$RUNNER_TEMP/PhoneFlow.xcresult" \
             -parallel-testing-enabled NO \
-            test \
+            test-without-building \
             "${filters[@]}" \
             -retry-tests-on-failure -test-iterations 2 \
             -test-repetition-relaunch-enabled YES
@@ -212,6 +289,8 @@ jobs:
 
       - name: Export the three guest fixture previews
         if: always() && matrix.lane == 'navigation' && !cancelled()
+        env:
+          PRIOR_JOB_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/tieba-release"
@@ -235,6 +314,8 @@ jobs:
                           subprocess.run(['sips', '-s', 'format', 'png', str(image), '--out', str(out)], check=True)
                       saved.add(name)
           print('Guest screenshots exported:', ', '.join(sorted(saved)))
+          if os.environ['PRIOR_JOB_STATUS'] == 'success' and saved != {'home', 'forum', 'thread'}:
+              raise SystemExit('The passing guest flow must provide all three actual screenshots.')
           PYTHON
 
       - name: Preserve guest preview screenshots
@@ -247,12 +328,31 @@ jobs:
           retention-days: 7
 
   tablet:
+    needs: compile-simulator
     # Standard hosted Intel runner has the same pinned Xcode + simulator runtimes.
     # Change TIEBA_CI_RUNNER to macos-26 to use the arm64 host pool when desired.
     runs-on: ${{ vars.TIEBA_CI_RUNNER || 'macos-26-intel' }}
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Download current-run simulator test products
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: simulator-xctest-products
+          path: ${{ runner.temp }}/simulator-xctest-artifact
+
+      - name: Restore and verify simulator test products
+        run: |
+          set -euo pipefail
+          # Deliberately use a different path to verify relocation.
+          products="$RUNNER_TEMP/simulator-xctest-products"
+          mkdir -p "$products"
+          tar -xf "$RUNNER_TEMP/simulator-xctest-artifact/simulator-xctest-products.tar" -C "$products"
+          test "$(cat "$products/ci-host-architecture.txt")" = "$(uname -m)"
+          xcodebuild -version | diff -u "$products/ci-xcode-version.txt" -
+          python3 scripts/ci-simulator-products.py "$products"
+          echo "XCTEST_PRODUCTS=$products" >> "$GITHUB_ENV"
 
       - name: Boot iPad simulator
         run: |
@@ -267,12 +367,10 @@ jobs:
 
       - name: iPad split layout smoke test
         run: |
-          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
-            -configuration Debug \
+          xcodebuild -xctestrun "$XCTEST_PRODUCTS/TiebaPure-ci.xctestrun" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
-            -derivedDataPath "$DERIVED_DATA" \
             -parallel-testing-enabled NO \
-            test \
+            test-without-building \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testIPadLandscapeReaderListUsesAvailableWidth \
             -retry-tests-on-failure -test-iterations 2 \
             -test-repetition-relaunch-enabled YES
@@ -280,14 +378,15 @@ jobs:
   ci-ok:
     runs-on: ubuntu-latest
     if: always()
-    needs: [device, phone, tablet]
+    needs: [compile-simulator, device, phone, tablet]
     steps:
-      - name: Require all three test lanes
+      - name: Require the build and all test lanes
         env:
+          SIMULATOR_BUILD: ${{ needs.compile-simulator.result }}
           DEVICE: ${{ needs.device.result }}
           PHONE: ${{ needs.phone.result }}
           TABLET: ${{ needs.tablet.result }}
-        run: test "$DEVICE/$PHONE/$TABLET" = success/success/success
+        run: test "$SIMULATOR_BUILD/$DEVICE/$PHONE/$TABLET" = success/success/success/success
 
   publish:
     # A PR never receives write permissions. Publish this release only on the target fork's main.
@@ -320,6 +419,6 @@ jobs:
             echo "An existing release will not be replaced."
             exit 0
           fi
-          shopt -s nullglob
-          previews=(preview-*.png)
+          previews=(preview-home.png preview-forum.png preview-thread.png)
+          for path in "${previews[@]}"; do test -s "$path"; done
           gh release create "$tag" "Tieba-Pro-$tag-unsigned.ipa" SHA256SUMS.txt "${previews[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Tieba Pro $tag" --notes-file "../source/docs/releases/$tag.md" --latest

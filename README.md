@@ -12,6 +12,10 @@
 
 首页、吧内页和帖子详情沿用上游的数据与路由，重新组织推荐、吧头、分区和楼层。在可公开查阅的[中国区 App Store 介绍](https://apps.apple.com/cn/app/id477927812)里，吧页蓝色身份区和帖子作者、正文的布局可见；没有逐版本、逐像素对照。图标是本分支原创，未使用百度官方图标或客户端资源。
 
+## 本版界面预览
+
+以下截图来自 iPhone 模拟器的游客流程，使用离线合成帖子，不包含真实用户资料：[首页](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.0/preview-home.png) · [吧内页](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.0/preview-forum.png) · [帖子详情](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.0/preview-thread.png)。
+
 ## 上游界面存档
 
 <p align="center">
