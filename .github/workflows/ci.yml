@@ -74,6 +74,7 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath "$RUNNER_TEMP/PhoneFlow.xcresult" \
             -parallel-testing-enabled NO \
             test \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testTiebaRedesignGuestHomeThreadForumFlow \
@@ -155,6 +156,30 @@ jobs:
           ditto "$app" "$out/Payload/TiebaPure.app"
           (cd "$out" && /usr/bin/zip -qry "$RUNNER_TEMP/tieba-release/Tieba-Pro-v$v-unsigned.ipa" Payload)
           (cd "$RUNNER_TEMP/tieba-release" && shasum -a 256 *.ipa > SHA256SUMS.txt)
+      - name: Export the three guest fixture previews
+        run: |
+          set -euo pipefail
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/PhoneFlow.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          python3 - <<'PYTHON'
+          import json, os, pathlib, shutil, subprocess
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          index = root / 'attachments' / 'manifest.json'
+          saved = set()
+          for test in json.loads(index.read_text()):
+              for entry in test.get('attachments', []):
+                  human = entry.get('suggestedHumanReadableName', '')
+                  for name in ('home', 'forum', 'thread'):
+                      if 'redesign-' + name + '-guest' not in human or name in saved:
+                          continue
+                      image = root / 'attachments' / pathlib.Path(entry['exportedFileName']).name
+                      out = root / 'tieba-release' / ('preview-' + name + '.png')
+                      if image.read_bytes()[:8] == bytes.fromhex('89504e470d0a1a0a'):
+                          shutil.copyfile(image, out)
+                      else:
+                          subprocess.run(['sips', '-s', 'format', 'png', str(image), '--out', str(out)], check=True)
+                      saved.add(name)
+          print('Guest screenshots exported:', ', '.join(sorted(saved)))
+          PYTHON
       - name: Preserve the tested device package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -193,4 +218,6 @@ jobs:
             echo "An existing release will not be replaced."
             exit 0
           fi
-          gh release create "$tag" "Tieba-Pro-$tag-unsigned.ipa" SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Tieba Pro $tag" --notes-file "../source/docs/releases/$tag.md" --latest
+          shopt -s nullglob
+          previews=(preview-*.png)
+          gh release create "$tag" "Tieba-Pro-$tag-unsigned.ipa" SHA256SUMS.txt "${previews[@]}" --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Tieba Pro $tag" --notes-file "../source/docs/releases/$tag.md" --latest
