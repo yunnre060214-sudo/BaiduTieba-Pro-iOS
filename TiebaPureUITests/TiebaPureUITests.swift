@@ -1,3 +1,4 @@
+import CoreFoundation
 import XCTest
 import UIKit
 
@@ -1850,8 +1851,10 @@ final class TiebaPureUITests: XCTestCase {
     }
 
     func testHomeTabReselectDuringInFlightRefreshReturnsToTop() {
+        let refreshSignal = "dev.infinityf4p.tiebapure.uitest.refresh.\(UUID().uuidString)"
         let app = launchApp(
             scenario: "slowHomeRefresh",
+            additionalEnvironment: ["TIEBAPURE_FIXTURE_HOME_REFRESH_SIGNAL": refreshSignal],
             disableAnimations: false
         )
         let firstTitle = app.buttons["确定性主帖：回复筛选与媒体布局"]
@@ -1867,6 +1870,11 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(indicator.exists, "复现必须发生在请求仍未结束时")
         tabCoordinate.tap()
         XCTAssertTrue(waitForHittable(firstTitle, expected: true, timeout: 2), "刷新进行中再点首页，也应返回顶部")
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(rawValue: refreshSignal as CFString),
+            nil, nil, true
+        )
         XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 25))
         XCTAssertTrue(indicator.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["重复的首页刷新请求"].exists, "连续点击应共用进行中的刷新请求")
@@ -2771,6 +2779,69 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["首页"].waitForExistence(timeout: 5))
     }
 
+    func testTiebaRedesignGuestHomeThreadForumFlow() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("三页回退截图覆盖 iPhone 紧凑导航；分栏另有专门用例。")
+        }
+        let app = launchApp(scenario: "forumPinned", additionalArguments: ["UITEST_RELEASE_PREVIEW"])
+        let recommendation = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label == %@", "home-recommendation-header", "推荐")
+        ).firstMatch
+        XCTAssertTrue(recommendation.waitForExistence(timeout: 8))
+        XCTAssertEqual(recommendation.label, "推荐")
+        XCTAssertTrue(app.buttons["home-search-button"].exists)
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        let firstPost = app.buttons["确定性主帖：回复筛选与媒体布局"]
+        XCTAssertTrue(firstPost.waitForExistence(timeout: 8))
+        attachScreenshot(named: "redesign-home-guest")
+
+        firstPost.tap()
+        let detailScroll = app.scrollViews["thread-detail-scroll-view"]
+        XCTAssertTrue(detailScroll.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["thread-main-text"].waitForExistence(timeout: 8))
+        let forumEntry = app.navigationBars.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "测试吧")
+        ).firstMatch
+        XCTAssertTrue(waitForHittable(forumEntry, expected: true, timeout: 5))
+        attachScreenshot(named: "redesign-thread-guest")
+
+        forumEntry.tap()
+        let forumScroll = app.scrollViews["forum-threads-scroll-view"]
+        XCTAssertTrue(forumScroll.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["forum-identity-header"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["forum-category-latest-menu"].exists)
+        let pinnedToggle = app.buttons["forum-pinned-threads-toggle"]
+        let pinnedPost = app.buttons["默认折叠的置顶测试帖"]
+        XCTAssertTrue(pinnedToggle.waitForExistence(timeout: 8))
+        XCTAssertFalse(pinnedPost.exists)
+        attachScreenshot(named: "redesign-forum-guest")
+        let follow = app.buttons["forum-follow-button"]
+        XCTAssertTrue(waitForHittable(follow, expected: true, timeout: 6))
+        XCTAssertGreaterThanOrEqual(
+            follow.frame.minY, app.navigationBars.firstMatch.frame.maxY - 1,
+            "吧头关注按钮不能被导航栏遮挡"
+        )
+
+        XCTAssertTrue(scrollToHittable(pinnedToggle, in: forumScroll))
+        pinnedToggle.tap()
+        XCTAssertTrue(pinnedPost.waitForExistence(timeout: 5))
+        pinnedToggle.tap()
+        XCTAssertTrue(pinnedPost.waitForNonExistence(timeout: 5))
+
+        let nextPost = app.buttons["单张超宽图片布局"]
+        XCTAssertTrue(nextPost.waitForExistence(timeout: 8))
+        XCTAssertTrue(scrollToHittable(nextPost, in: forumScroll))
+        nextPost.tap()
+        XCTAssertTrue(detailScroll.waitForExistence(timeout: 8))
+
+        let backButton = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(waitForHittable(backButton, expected: true, timeout: 5))
+        backButton.tap()
+        XCTAssertTrue(detailScroll.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(forumScroll.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["首页"].exists)
+    }
+
     func testHomeThreadForumThreadBackReturnsToForum() {
         let app = launchApp()
         openFirstThread(in: app)
@@ -3632,6 +3703,33 @@ final class TiebaPureUITests: XCTestCase {
         let app = launchApp(scenario: "subpostReference")
         openFirstThread(in: app)
 
+        func assertLiveProfileName(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+            let profileScreen = app.descendants(matching: .any)["user-profile-screen"]
+            XCTAssertTrue(profileScreen.waitForExistence(timeout: 8), file: file, line: line)
+
+            // The name is a selectable UITextView, not necessarily a StaticText
+            // in XCTest. Assert the exact identity of the visible profile header.
+            let profileHeaders = app.descendants(matching: .any)
+                .matching(identifier: "user-profile-name")
+            let expectedHeader = profileHeaders.matching(NSPredicate(
+                format: "label == %@ OR value == %@", expected, expected
+            )).firstMatch
+            if expectedHeader.waitForExistence(timeout: 8),
+               waitForHittable(expectedHeader, expected: true, timeout: 5) {
+                return
+            }
+
+            let observed = profileHeaders.allElementsBoundByIndex.map {
+                "label=\($0.label), value=\(String(describing: $0.value)), hittable=\($0.isHittable)"
+            }
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "profile-name-hierarchy-\(expected)"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+            attachScreenshot(named: "profile-name-mismatch-\(expected)")
+            XCTFail("主页标题应为「\(expected)」，实际：\(observed)", file: file, line: line)
+        }
+
         XCTAssertTrue(waitForElement(named: "查看全部4条回复", in: app, maxSwipes: 20))
         let authorLink = app.links["合成内容作者"].firstMatch
         XCTAssertTrue(authorLink.waitForExistence(timeout: 5))
@@ -3646,16 +3744,15 @@ final class TiebaPureUITests: XCTestCase {
         attachScreenshot(named: "fixture-subpost-preview-two-native-links")
 
         authorLink.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["user-profile-screen"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["合成内容作者"].waitForExistence(timeout: 5))
+        assertLiveProfileName("合成内容作者")
         app.navigationBars["用户主页"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["更多"].waitForExistence(timeout: 5))
 
         let restoredReplyTargetLink = app.links["被回复用户"]
         XCTAssertTrue(restoredReplyTargetLink.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForHittable(restoredReplyTargetLink, expected: true, timeout: 5))
         restoredReplyTargetLink.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["user-profile-screen"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["被回复用户"].waitForExistence(timeout: 5))
+        assertLiveProfileName("被回复用户")
     }
 
     func testSubpostPreviewLayoutRemainsStableAfterProfileRoundTrip() {

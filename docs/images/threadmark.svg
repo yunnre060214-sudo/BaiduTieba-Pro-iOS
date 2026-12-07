@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Threadmark: overlapping forum posts</title>
+<defs><linearGradient id="field" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#164D6A"/><stop offset="1" stop-color="#0E2D48"/></linearGradient></defs>
+<rect width="1024" height="1024" fill="url(#field)"/>
+<path fill="#5B91A7" d="M334 180h370a98 98 0 0 1 98 98v258a98 98 0 0 1-98 98h-70l-73 79v-79H334a98 98 0 0 1-98-98V278a98 98 0 0 1 98-98Z"/>
+<path fill="#F5F9E9" d="M285 301h340a89 89 0 0 1 89 89v223a89 89 0 0 1-89 89H460L321 821a14 14 0 0 1-23-11V702h-13a89 89 0 0 1-89-89V390a89 89 0 0 1 89-89Z"/>
+<path stroke="#0E2D48" stroke-linecap="round" stroke-width="38" d="M310 447h286m-286 95h178"/>
+<circle cx="770" cy="275" r="62" fill="#FFCB77" stroke="#164D6A" stroke-width="19"/></svg>

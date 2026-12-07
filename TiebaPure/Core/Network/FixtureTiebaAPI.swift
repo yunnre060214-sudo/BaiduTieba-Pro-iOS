@@ -1,4 +1,5 @@
 #if DEBUG
+import CoreFoundation
 import Foundation
 
 enum FixtureScenario: String {
@@ -38,6 +39,10 @@ enum FixtureScenario: String {
 struct FixtureTiebaAPI: TiebaAPIService {
     let scenario: FixtureScenario
     let delayNanoseconds: UInt64
+    // Only the offline screenshot walkthrough opts into these synthetic pixels.
+    private var releasePreview: Bool {
+        scenario == .forumPinned && ProcessInfo.processInfo.arguments.contains("UITEST_RELEASE_PREVIEW")
+    }
     private let state: FixtureRequestState
 
     init(scenario: FixtureScenario = .success, delayMilliseconds: Int = 0) {
@@ -58,7 +63,11 @@ struct FixtureTiebaAPI: TiebaAPIService {
             let requestNumber = await state.nextPersonalizedPageOneRequestNumber()
             guard requestNumber > 1 else { return Self.threads }
             if requestNumber == 2 {
-                try await Task.sleep(nanoseconds: 20_000_000_000)
+                if let signal = ProcessInfo.processInfo.environment["TIEBAPURE_FIXTURE_HOME_REFRESH_SIGNAL"] {
+                    try await waitForHomeRefreshSignal(named: signal)
+                } else {
+                    try await Task.sleep(nanoseconds: 20_000_000_000)
+                }
                 return [Self.refreshedThread]
             }
             var duplicate = Self.refreshedThread
@@ -73,6 +82,33 @@ struct FixtureTiebaAPI: TiebaAPIService {
             return requestNumber == 1 ? Self.threads : [Self.refreshedThread]
         }
         return page == 1 ? personalizedFixtureThreads : []
+    }
+
+    @MainActor
+    private func waitForHomeRefreshSignal(named signal: String) async throws {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let name = CFNotificationName(rawValue: signal as CFString)
+        let gate = FixtureHomeRefreshSignal()
+        let observer = Unmanaged.passUnretained(gate).toOpaque()
+        CFNotificationCenterAddObserver(
+            center, observer,
+            { _, observer, _, _, _ in
+                guard let observer else { return }
+                Unmanaged<FixtureHomeRefreshSignal>.fromOpaque(observer).takeUnretainedValue().markReceived()
+            },
+            name.rawValue, nil, .deliverImmediately
+        )
+        defer {
+            CFNotificationCenterRemoveObserver(center, observer, name, nil)
+            withExtendedLifetime(gate) {}
+        }
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(90))
+        while gate.wasReceived == false {
+            guard clock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     func followedForums(account: Account) async throws -> [Forum] {
@@ -125,7 +161,7 @@ struct FixtureTiebaAPI: TiebaAPIService {
             copy.forumName = forumName
             return copy
         }
-        if scenario == .imageGesture {
+        if scenario == .imageGesture || releasePreview {
             fixtureThreads = threadsWithSyntheticMediaURLs(
                 fixtureThreads,
                 pathPrefix: "forum"
@@ -265,14 +301,14 @@ struct FixtureTiebaAPI: TiebaAPIService {
         }
         let scrollVariant = ProcessInfo.processInfo.environment["TIEBAPURE_SCROLL_FIXTURE_VARIANT"]
             ?? "mixed"
-        let imageFixtureHost = scenario == .imageGesture || scenario == .scrollPerformance
+        let imageFixtureHost = scenario == .imageGesture || scenario == .scrollPerformance || releasePreview
             ? "fixture-success.invalid"
             : "fixture.invalid"
         let longImage = ImageContent(
             thumbnailURL: URL(string: "https://\(imageFixtureHost)/long-image.png"),
             originalURL: URL(string: "https://\(imageFixtureHost)/long-image-original.png"),
-            width: 400,
-            height: 1_600,
+            width: releasePreview ? 900 : 400,
+            height: releasePreview ? 360 : 1_600,
             showOriginalButton: true
         )
         var mainBlocks: [ContentBlock] = usesVoicePlayback
@@ -767,6 +803,9 @@ struct FixtureTiebaAPI: TiebaAPIService {
     }
 
     private var personalizedFixtureThreads: [ThreadSummary] {
+        if releasePreview {
+            return threadsWithSyntheticMediaURLs(Self.threads, pathPrefix: "forum")
+        }
         switch scenario {
         case .imageGesture:
             return threadsWithSyntheticMediaURLs(Self.threads, pathPrefix: "home")
@@ -1220,6 +1259,19 @@ struct FixtureTiebaAPI: TiebaAPIService {
                 previewSubposts: previewSubposts
             )
         }
+    }
+}
+
+private final class FixtureHomeRefreshSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var received = false
+
+    var wasReceived: Bool {
+        lock.withLock { received }
+    }
+
+    func markReceived() {
+        lock.withLock { received = true }
     }
 }
 

@@ -5,6 +5,7 @@ struct HomeView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var contentSubmissionSettingsStore: ContentSubmissionSettingsStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.readingPreferences) private var readingPreferences
     let account: Account?
@@ -80,20 +81,8 @@ struct HomeView: View {
     }
 
     private var feedColumn: some View {
-        ScrollViewReader { scrollProxy in
-            refreshableScrollView {
-                feedContent
-            }
-            .onChange(of: scrollToTopRequest) { _ in
-                // Feed changes during an animated scroll-to-top can make the
-                // lazy layout update endlessly on iOS 26. Finish the jump in
-                // a transaction that cannot inherit the refresh animation.
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    scrollProxy.scrollTo(HomeScrollTarget.top, anchor: .top)
-                }
-            }
+        refreshableScrollView {
+            feedContent
         }
         .navigationTitle("首页")
         .navigationBarTitleDisplayMode(.inline)
@@ -102,9 +91,23 @@ struct HomeView: View {
                 Button {
                     activeSearch = SearchRoute(keyword: "")
                 } label: {
-                    Image(systemName: "magnifyingglass")
+                    HStack(spacing: TiebaPureTheme.Spacing.xs) {
+                        Image(systemName: "magnifyingglass")
+                            .accessibilityHidden(true)
+                        if dynamicTypeSize.isAccessibilitySize == false {
+                            Text("搜索贴吧")
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, TiebaPureTheme.Spacing.sm)
+                    .padding(.vertical, 6)
+                    .background(TiebaPureTheme.ColorToken.readerSectionBand, in: Capsule())
+                    .minTouchTarget()
+                    .contentShape(Rectangle())
                 }
-                .minTouchTarget()
+                .buttonStyle(.plain)
                 .accessibilityLabel("搜索")
                 .accessibilityHint("打开单独的搜索页面")
                 .accessibilityIdentifier("home-search-button")
@@ -169,6 +172,9 @@ struct HomeView: View {
                     openThreadInParent: openThreadFromNestedForum,
                     openForumInParent: openForum
                 )
+                // The pushed screen owns @State for the loaded profile.
+                // Give each user a distinct SwiftUI identity after back/pop.
+                .id(user)
                 .interactiveNavigationPopStateSync {
                     removeNavigationRouteIfCurrent(route)
                 }
@@ -325,9 +331,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var feedContent: some View {
-        Color.clear
-            .frame(height: 0)
-            .id(HomeScrollTarget.top)
+        recommendationHeader
 
         if isLoading && didLoad == false {
             ReaderStateView.loading("正在加载帖子")
@@ -347,108 +351,142 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, TiebaPureTheme.Spacing.lg)
         } else {
-            LazyVStack(spacing: TiebaPureTheme.Spacing.sm, pinnedViews: []) {
-                ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
-                    ForumThreadRow(
-                        thread: thread,
-                        presentation: .homeFeed,
-                        onOpenThread: {
-                            openThread(thread)
-                        },
-                        onOpenForum: { forum in
-                            openForum(forum)
-                        },
-                        onOpenUser: { openUser($0, sourceThreadID: nil) },
-                        onBlockForum: { blockedThread in
-                            blocklistStore.addForum(
-                                id: blockedThread.forumID,
-                                named: blockedThread.forumName
-                            )
-                        },
-                        onOpenMedia: { item, mediaItems, sourceFrame, sourceImage, sourceAnchor in
-                            switch HomeMediaActionPolicy.action(for: item, in: mediaItems) {
-                            case let .previewImages(images, index):
-                                ImagePreviewCoordinator.shared.present(
-                                    ImagePreviewSession(
-                                        images: images,
-                                        initialIndex: index,
-                                        sourceFrame: sourceFrame,
-                                        sourceImage: sourceImage,
-                                        sourceAnchor: sourceAnchor,
-                                        prefetchesAdjacentPages: readingPreferences.mediaLoading != .manual
-                                    )
-                                )
-                            case let .playVideo(video):
-                                VideoPreviewCoordinator.shared.present(
-                                    VideoPreviewSession(
-                                        video: video,
-                                        sourceFrame: sourceFrame,
-                                        sourceImage: sourceImage,
-                                        sourceAnchor: sourceAnchor
-                                    )
-                                )
-                            case .openThread:
-                                openThread(thread)
-                            }
-                        },
-                        onOpenComments: {
-                            openThread(
-                                thread,
-                                initialDestination: .replies
-                            )
-                        },
-                        isLikeUpdating: homeLikeOperationIDs[thread.id] != nil,
-                        onToggleLike: contentSubmissionSettingsStore.likesEnabled
-                            && thread.firstPostID != nil
-                            ? { toggleHomeThreadLike(thread) }
-                            : nil,
-                        commentsAccessibilityIdentifier: "home-comments-button-\(thread.id)",
-                        likesAccessibilityIdentifier: "home-like-button-\(thread.id)"
-                    )
-                    .onAppear {
-                        requestLoadMoreIfNeeded(currentIndex: index, totalCount: threads.count)
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("thread-row")
-
-                    if index == threads.count - 1, isLoading, didLoad {
-                        ProgressView()
-                            .padding(TiebaPureTheme.Spacing.md)
-                            .accessibilityLabel("正在加载更多帖子")
-                    }
+            let indexedThreads = Array(threads.enumerated())
+            let warmCount = min(indexedThreads.count, 8)
+            // These rows are bounded even on a long feed. In short sessions the
+            // viewport never enters SwiftUI's re-anchoring lazy layout path.
+            feedRows(indexedThreads.prefix(warmCount))
+            if indexedThreads.count > warmCount {
+                LazyVStack(spacing: 0) {
+                    feedRows(indexedThreads.dropFirst(warmCount))
                 }
+            }
 
-                if let errorMessage {
-                    InlineLoadErrorView(message: errorMessage) {
-                        Task {
-                            if page <= 1 { await reload() }
-                            else {
-                                self.errorMessage = nil
-                                await loadMore()
-                            }
+            if isLoading, didLoad {
+                ProgressView()
+                    .padding(TiebaPureTheme.Spacing.md)
+                    .accessibilityLabel("正在加载更多帖子")
+            }
+
+            if let errorMessage {
+                InlineLoadErrorView(message: errorMessage) {
+                    Task {
+                        if page <= 1 { await reload() }
+                        else {
+                            self.errorMessage = nil
+                            await loadMore()
                         }
                     }
-                } else if hasMore, isLoading == false, didLoad {
-                    Button {
-                        Task { await loadMore() }
-                    } label: {
-                        Label("加载更多", systemImage: "arrow.down.circle")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .minTouchTarget()
-                    .accessibilityHint("加载下一页推荐帖子")
-                    .padding(.horizontal, TiebaPureTheme.Spacing.md)
                 }
+            } else if hasMore, isLoading == false, didLoad {
+                Button {
+                    Task { await loadMore() }
+                } label: {
+                    Label("加载更多", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .minTouchTarget()
+                .accessibilityHint("加载下一页推荐帖子")
+                .padding(.horizontal, TiebaPureTheme.Spacing.md)
+                .padding(.top, TiebaPureTheme.Spacing.sm)
+            }
 
-                Color.clear
-                    .frame(height: 64)
+            Color.clear
+                .frame(height: 64)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func feedRows(
+        _ indexedThreads: ArraySlice<(offset: Int, element: ThreadSummary)>
+    ) -> some View {
+        ForEach(indexedThreads, id: \.element.id) { index, thread in
+            ForumThreadRow(
+                thread: thread,
+                presentation: .homeFeed,
+                onOpenThread: {
+                    openThread(thread)
+                },
+                onOpenForum: { forum in
+                    openForum(forum)
+                },
+                onOpenUser: { openUser($0, sourceThreadID: nil) },
+                onBlockForum: { blockedThread in
+                    blocklistStore.addForum(
+                        id: blockedThread.forumID,
+                        named: blockedThread.forumName
+                    )
+                },
+                onOpenMedia: { item, mediaItems, sourceFrame, sourceImage, sourceAnchor in
+                    switch HomeMediaActionPolicy.action(for: item, in: mediaItems) {
+                    case let .previewImages(images, index):
+                        ImagePreviewCoordinator.shared.present(
+                            ImagePreviewSession(
+                                images: images,
+                                initialIndex: index,
+                                sourceFrame: sourceFrame,
+                                sourceImage: sourceImage,
+                                sourceAnchor: sourceAnchor,
+                                prefetchesAdjacentPages: readingPreferences.mediaLoading != .manual
+                            )
+                        )
+                    case let .playVideo(video):
+                        VideoPreviewCoordinator.shared.present(
+                            VideoPreviewSession(
+                                video: video,
+                                sourceFrame: sourceFrame,
+                                sourceImage: sourceImage,
+                                sourceAnchor: sourceAnchor
+                            )
+                        )
+                    case .openThread:
+                        openThread(thread)
+                    }
+                },
+                onOpenComments: {
+                    openThread(
+                        thread,
+                        initialDestination: .replies
+                    )
+                },
+                isLikeUpdating: homeLikeOperationIDs[thread.id] != nil,
+                onToggleLike: contentSubmissionSettingsStore.likesEnabled
+                    && thread.firstPostID != nil
+                    ? { toggleHomeThreadLike(thread) }
+                    : nil,
+                commentsAccessibilityIdentifier: "home-comments-button-\(thread.id)",
+                likesAccessibilityIdentifier: "home-like-button-\(thread.id)"
+            )
+            .onAppear {
+                requestLoadMoreIfNeeded(currentIndex: index, totalCount: threads.count)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("thread-row")
+            .padding(.bottom, 6)
+        }
+
+    }
+
+    private var recommendationHeader: some View {
+        Text("推荐")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .padding(.bottom, 4)
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(TiebaPureTheme.ColorToken.primaryAccent)
+                    .frame(width: 16, height: 2)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, TiebaPureTheme.Spacing.sm)
-            .padding(.vertical, TiebaPureTheme.Spacing.sm)
-            .readableWidth()
-        }
+            .padding(.horizontal, TiebaPureTheme.Spacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .readableWidth(alignment: .leading)
+            .background(Color(uiColor: .systemBackground))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("推荐")
+            .accessibilityAddTraits([.isHeader, .isStaticText])
+            .accessibilityIdentifier("home-recommendation-header")
     }
 
     private var likeActionErrorIsPresented: Binding<Bool> {
@@ -530,14 +568,14 @@ struct HomeView: View {
         homeLikeOperationIDs.removeAll()
     }
 
-    @ViewBuilder
     private func refreshableScrollView<Content: View>(
-        @ViewBuilder content: @escaping () -> Content
+        @ViewBuilder content: () -> Content
     ) -> some View {
         ScrollView {
             VStack(spacing: 0) {
                 content()
             }
+            .readableWidth()
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
@@ -547,7 +585,8 @@ struct HomeView: View {
             isEnabled: didLoad && isLoading == false,
             surface: .grouped,
             accessibilityIdentifier: "home-refresh-animation",
-            programmaticRefreshToken: programmaticRefreshToken
+            programmaticRefreshToken: programmaticRefreshToken,
+            scrollToTopRequest: scrollToTopRequest
         ) { source in
             if source == .pullGesture {
                 guard isLoading == false else { return }
@@ -664,6 +703,7 @@ struct HomeView: View {
     }
 
     private func requestLoadMoreIfNeeded(currentIndex: Int, totalCount: Int) {
+        guard hasMore, errorMessage == nil else { return }
         guard PaginationPrefetchPolicy.shouldLoadMore(
             currentIndex: currentIndex,
             totalCount: totalCount
@@ -717,10 +757,6 @@ enum HomeOpenRefreshPolicy {
     ) -> Bool {
         didLoad && previousPhase == .background && newPhase == .active
     }
-}
-
-private enum HomeScrollTarget {
-    case top
 }
 
 enum HomeFeedMerge {

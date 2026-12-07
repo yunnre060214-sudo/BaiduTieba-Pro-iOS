@@ -22,7 +22,7 @@ struct SubpostPreviewView: View {
     }
 
     var body: some View {
-        if subposts.isEmpty == false {
+        if !subposts.isEmpty || (totalCount > 0 && onOpenAll != nil) {
             VStack(alignment: .leading, spacing: SubpostPreviewLayout.openAllTopSpacing) {
                 VStack(alignment: .leading, spacing: SubpostPreviewLayout.rowSpacing) {
                     ForEach(subposts) { subpost in
@@ -35,16 +35,17 @@ struct SubpostPreviewView: View {
                     }
                 }
 
-                if totalCount > subposts.count, let onOpenAll {
+                if totalCount > 0, let onOpenAll {
                     Button {
                         onOpenAll()
                     } label: {
-                        HStack(spacing: 2) {
+                        HStack(spacing: TiebaPureTheme.Spacing.xxs) {
                             Text("查看全部\(totalCount)条回复")
                             Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
+                                .font(.caption2.weight(.semibold))
+                                .accessibilityHidden(true)
                         }
-                        .font(.footnote)
+                        .font(.footnote.weight(.medium))
                         .foregroundStyle(TiebaPureTheme.ColorToken.primaryAccent)
                         .frame(
                             maxWidth: .infinity,
@@ -66,7 +67,7 @@ struct SubpostPreviewView: View {
             .padding(.bottom, ThreadReplyLayout.previewBottomPadding)
             .background(
                 RoundedRectangle(cornerRadius: TiebaPureTheme.Radius.media, style: .continuous)
-                    .fill(TiebaPureTheme.ColorToken.readerTertiarySurface)
+                    .fill(Color(uiColor: .secondarySystemBackground))
             )
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("thread-subpost-preview")

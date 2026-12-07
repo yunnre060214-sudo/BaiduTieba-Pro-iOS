@@ -1340,7 +1340,8 @@ private struct UserProfileHeader: View {
             lineLimit: 2,
             allowsLinkInteraction: false,
             allowsTextSelection: true,
-            accessibilityIdentifier: "user-profile-name"
+            accessibilityIdentifier: "user-profile-name",
+            accessibilityLabelText: profile.user.displayNameResolved
         )
             .fixedSize(horizontal: false, vertical: true)
             .layoutPriority(1)

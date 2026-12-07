@@ -153,11 +153,7 @@ struct ThreadDetailView: View {
                 if threadPage != nil,
                    selectedSubpostPost == nil,
                    contentSubmissionSettingsStore.repliesEnabled {
-                    ContentReplyEntryBar(
-                        title: "回复帖子",
-                        accessibilityIdentifier: "thread-compose-reply-button",
-                        action: openThreadReplyComposer
-                    )
+                    ThreadReplyComposerBar(action: openThreadReplyComposer)
                 }
             }
             .overlay(alignment: .top) {
@@ -193,6 +189,7 @@ struct ThreadDetailView: View {
                         sourceThreadID: threadID,
                         onReturnToSourceThread: { self.selectedUser = nil }
                     )
+                    .id(selectedUser)
                     .interactiveNavigationPopStateSync {
                         self.selectedUser = nil
                     }
@@ -413,6 +410,7 @@ struct ThreadDetailView: View {
         showsInlineRefreshAnimation = false
         pendingInitialPostID = initialPostID
         pendingInitialDestination = initialDestination
+        isReplyDestinationTargetReady = false
         savedReadingPosition = nil
         didResolveSavedReadingPosition = false
         isResumingReadingPosition = false
@@ -604,19 +602,46 @@ struct ThreadDetailView: View {
                 loadMoreRepliesButton
             }
         } header: {
-            ReplyControlBar(
-                seeLz: seeLz,
-                sortType: sortType,
-                onSeeLzChange: changeSeeLz,
-                onSortChange: changeReplySort
-            )
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: TiebaPureTheme.Spacing.xs) {
+                    Text("回帖")
+                        .font(.headline)
+                    if let count = threadPage?.thread.replyCount, count > 0 {
+                        Text(count.formatted())
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("共\(count)条回复")
+                    }
+                }
+                .padding(.horizontal, TiebaPureTheme.Spacing.md)
+                .padding(.top, TiebaPureTheme.Spacing.sm)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("thread-reply-heading")
+
+                ReplyControlBar(
+                    seeLz: seeLz,
+                    sortType: sortType,
+                    onSeeLzChange: changeSeeLz,
+                    onSortChange: changeReplySort
+                )
+                Divider()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .systemBackground))
             .id(ThreadDetailScrollTarget.replies)
             .onAppear {
+                // Ordinary thread opens (including newly published threads)
+                // do not target the reply header and need no layout state write.
+                guard pendingInitialDestination == .replies,
+                      !isReplyDestinationTargetReady else { return }
                 isReplyDestinationTargetReady = true
                 requestInitialDestinationScrollIfReady()
             }
             .onDisappear {
-                isReplyDestinationTargetReady = false
+                if isReplyDestinationTargetReady {
+                    isReplyDestinationTargetReady = false
+                }
             }
         }
     }
@@ -1510,6 +1535,7 @@ struct ThreadDetailView: View {
         guard pendingInitialDestination == .replies,
               isReplyDestinationTargetReady else { return }
         pendingInitialDestination = nil
+        isReplyDestinationTargetReady = false
         proxy.scrollTo(ThreadDetailScrollTarget.replies, anchor: .top)
     }
 
@@ -2563,6 +2589,39 @@ private struct ForumToolbarTitle: View {
     }
 }
 
+private struct ThreadReplyComposerBar: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: TiebaPureTheme.Spacing.xs) {
+                Image(systemName: "square.and.pencil")
+                    .foregroundStyle(TiebaPureTheme.ColorToken.primaryAccent)
+                    .accessibilityHidden(true)
+                Text("回复帖子")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, TiebaPureTheme.Spacing.md)
+            .padding(.vertical, TiebaPureTheme.Spacing.xs)
+            .frame(minHeight: 44)
+            .background(Color(uiColor: .secondarySystemBackground), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, TiebaPureTheme.Spacing.md)
+        .padding(.vertical, TiebaPureTheme.Spacing.xs)
+        .readableWidth()
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider().allowsHitTesting(false) }
+        .accessibilityLabel("回复帖子")
+        .accessibilityHint("打开回复编辑器")
+        .accessibilityIdentifier("thread-compose-reply-button")
+    }
+}
+
 private struct ReplyControlBar: View {
     @Environment(\.readingPreferences) private var readingPreferences
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -2586,7 +2645,6 @@ private struct ReplyControlBar: View {
         }
         .padding(.horizontal, TiebaPureTheme.Spacing.md)
         .frame(minHeight: controlHeight, alignment: .center)
-        .background(.regularMaterial)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("thread-reply-control-bar")
     }
@@ -2656,14 +2714,14 @@ private struct ReplyControlBar: View {
                     readerFontSize: readingPreferences.fontSize,
                     dynamicTypeSize: dynamicTypeSize
                 )))
-                .foregroundStyle(sortType == item ? Color.primary : Color.secondary)
+                .foregroundStyle(sortType == item ? TiebaPureTheme.ColorToken.primaryAccent : Color.secondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minWidth: 48, minHeight: controlHeight, alignment: .center)
                 .offset(y: ReplyControlBarLayout.opticalTextOffset)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(sortType == item ? Color(uiColor: .systemBackground) : Color.clear)
+                        .fill(sortType == item ? TiebaPureTheme.ColorToken.primaryAccent.opacity(0.10) : Color.clear)
                         .padding(3)
                 )
         }
@@ -2684,9 +2742,18 @@ private struct ReplyControlBar: View {
                     readerFontSize: readingPreferences.fontSize,
                     dynamicTypeSize: dynamicTypeSize
                 )))
-                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .foregroundStyle(isSelected ? TiebaPureTheme.ColorToken.primaryAccent : Color.secondary)
                 .frame(minHeight: controlHeight, alignment: .center)
                 .offset(y: ReplyControlBarLayout.opticalTextOffset)
+                .overlay(alignment: .bottom) {
+                    if isSelected {
+                        Capsule()
+                            .fill(TiebaPureTheme.ColorToken.primaryAccent)
+                            .frame(width: 22, height: 2)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
@@ -2980,6 +3047,7 @@ private struct SubpostListSheet: View {
                                 self.selectedUser = nil
                             }
                         )
+                        .id(selectedUser)
                         .interactiveNavigationPopStateSync {
                             self.selectedUser = nil
                         }
