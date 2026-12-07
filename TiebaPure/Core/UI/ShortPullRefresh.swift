@@ -473,6 +473,11 @@ private struct LegacyScrollFrameProbeModifier: ViewModifier {
 }
 #endif
 
+@available(iOS 17.0, *)
+private struct ShortPullHoldAnimationKey: TransactionKey {
+    static let defaultValue = false
+}
+
 private struct ShortPullRefreshModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -482,7 +487,7 @@ private struct ShortPullRefreshModifier: ViewModifier {
     let programmaticRefreshToken: Int
     let action: (ShortPullRefreshSource) async -> Void
 
-    @State private var geometry = ShortPullRefreshGeometry.zero
+    @State private var heldPullDistance: CGFloat = 0
     @State private var isDirectlyInteracting = false
     @State private var gestureStartedAtTop = false
     @State private var pullProgress: CGFloat = 0
@@ -494,22 +499,19 @@ private struct ShortPullRefreshModifier: ViewModifier {
     @State private var deferredGestureFinishTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
-        trackedContent(
-            content
-            .background {
-                ShortPullScrollViewPanObserver(
-                    surfaceColor: surface.uiColor,
-                    observesPan: usesModernScrollObservation,
-                    onStateChange: handlePanChange
-                )
-                    .accessibilityHidden(true)
-            }
-        )
-            .offset(y: heldContentOffset)
-            .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.22),
-                value: isRefreshing
+        refreshOffset(
+            trackedContent(
+                content
+                    .background {
+                        ShortPullScrollViewPanObserver(
+                            surfaceColor: surface.uiColor,
+                            observesPan: usesModernScrollObservation,
+                            onStateChange: handlePanChange
+                        )
+                        .accessibilityHidden(true)
+                    }
             )
+        )
             .background {
                 surface.color
                     .accessibilityHidden(true)
@@ -530,6 +532,32 @@ private struct ShortPullRefreshModifier: ViewModifier {
                 guard oldValue != newValue else { return }
                 startRefresh(source: .programmatic)
             }
+    }
+
+    @ViewBuilder
+    private func refreshOffset<TrackedContent: View>(_ content: TrackedContent) -> some View {
+        let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.22)
+        if #available(iOS 17.0, *) {
+            // Animate the viewport offset only. Animating the scroll subtree
+            // in this transaction can feed the lazy stack's own anchor
+            // corrections back into layout during repeated tab reselection.
+            content
+                .transaction { transaction in
+                    if transaction[ShortPullHoldAnimationKey.self] {
+                        transaction.animation = nil
+                    }
+                }
+                .offset(y: heldContentOffset)
+                .transaction(value: isRefreshing) { transaction in
+                    guard transaction.disablesAnimations == false else { return }
+                    transaction[ShortPullHoldAnimationKey.self] = true
+                    transaction.animation = animation
+                }
+        } else {
+            content
+                .offset(y: heldContentOffset)
+                .animation(animation, value: isRefreshing)
+        }
     }
 
     @ViewBuilder
@@ -570,7 +598,7 @@ private struct ShortPullRefreshModifier: ViewModifier {
         let compensatingPullDistance: CGFloat
         switch activeRefreshSource {
         case .pullGesture:
-            compensatingPullDistance = geometry.pullDistance
+            compensatingPullDistance = heldPullDistance
         case .programmatic, nil:
             // Programmatic refresh has no finger-driven rubber-band movement
             // to compensate. Scroll-to-top can briefly publish a synthetic
@@ -607,7 +635,7 @@ private struct ShortPullRefreshModifier: ViewModifier {
     }
 
     private func updateGeometry(_ newGeometry: ShortPullRefreshGeometry) {
-        geometry = newGeometry
+        updateHeldPullDistance(with: newGeometry)
         guard isEnabled,
               verticalPanIntent != false,
               isDirectlyInteracting,
@@ -636,25 +664,29 @@ private struct ShortPullRefreshModifier: ViewModifier {
         )
     }
 
+    private func updateHeldPullDistance(with geometry: ShortPullRefreshGeometry) {
+        guard activeRefreshSource == .pullGesture
+                || (isDirectlyInteracting && gestureStartedAtTop) else { return }
+        let distance = min(geometry.pullDistance, ShortPullRefreshPolicy.heldContentDistance)
+        guard heldPullDistance != distance else { return }
+        heldPullDistance = distance
+    }
+
     @available(iOS 18.0, *)
     private func handlePhaseChange(
         from oldPhase: ScrollPhase,
         to newPhase: ScrollPhase,
         geometry newGeometry: ShortPullRefreshGeometry
     ) {
-        geometry = newGeometry
+        updateHeldPullDistance(with: newGeometry)
         let wasDirect = isDirectInteraction(oldPhase)
         let isDirect = isDirectInteraction(newPhase)
 
         if isDirect, wasDirect == false {
             beginGesture(with: newGeometry)
-        }
-
-        if wasDirect, isDirect == false {
+        } else if wasDirect, isDirect == false {
             finishGesture()
         }
-
-        isDirectlyInteracting = isDirect
     }
 
     @available(iOS 18.0, *)
@@ -689,6 +721,9 @@ private struct ShortPullRefreshModifier: ViewModifier {
             distanceFromTop: geometry.distanceFromTop,
             isRefreshing: isRefreshing
         )
+        heldPullDistance = gestureStartedAtTop
+            ? min(geometry.pullDistance, ShortPullRefreshPolicy.heldContentDistance)
+            : 0
         pullProgress = gestureStartedAtTop
             ? ShortPullRefreshPolicy.pullProgress(
                 pullDistance: geometry.fingerEquivalentPullDistance

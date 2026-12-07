@@ -189,6 +189,7 @@ struct ThreadDetailView: View {
                         sourceThreadID: threadID,
                         onReturnToSourceThread: { self.selectedUser = nil }
                     )
+                    .id(selectedUser)
                     .interactiveNavigationPopStateSync {
                         self.selectedUser = nil
                     }
@@ -3046,6 +3047,7 @@ private struct SubpostListSheet: View {
                                 self.selectedUser = nil
                             }
                         )
+                        .id(selectedUser)
                         .interactiveNavigationPopStateSync {
                             self.selectedUser = nil
                         }

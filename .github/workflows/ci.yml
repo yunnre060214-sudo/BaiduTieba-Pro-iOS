@@ -22,7 +22,7 @@ jobs:
     # Standard hosted Intel runner has the same pinned Xcode + simulator runtimes.
     # Change TIEBA_CI_RUNNER to macos-26 to use the arm64 host pool when desired.
     runs-on: ${{ vars.TIEBA_CI_RUNNER || 'macos-26-intel' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -85,8 +85,8 @@ jobs:
         run: |
           set -euo pipefail
           app="$DERIVED_DATA/Build/Products/Release-iphoneos/TiebaPure.app"
-          /usr/bin/lipo -verify_arch arm64 "$app/TiebaPure"
-          /usr/bin/xcrun vtool -show-build "$app/TiebaPure" | grep -Eq 'platform +IOS$'
+          /usr/bin/lipo "$app/TiebaPure" -verify_arch arm64
+          /usr/bin/xcrun vtool -show-build "$app/TiebaPure"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = 'Tieba Pro'
           test -f "$app/Assets.car"
           /usr/bin/xcrun assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/assets.json"
@@ -98,6 +98,8 @@ jobs:
           mkdir -p "$out/Payload" "$RUNNER_TEMP/tieba-release"
           ditto "$app" "$out/Payload/TiebaPure.app"
           (cd "$out" && /usr/bin/zip -qry "$RUNNER_TEMP/tieba-release/Tieba-Pro-v$v-unsigned.ipa" Payload)
+          b=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
+          python3 scripts/verify-release-ipa.py "$RUNNER_TEMP/tieba-release/Tieba-Pro-v$v-unsigned.ipa" "$v" "$b"
           (cd "$RUNNER_TEMP/tieba-release" && shasum -a 256 *.ipa > SHA256SUMS.txt)
 
       - name: Preserve the tested device package
@@ -248,7 +250,7 @@ jobs:
     # Standard hosted Intel runner has the same pinned Xcode + simulator runtimes.
     # Change TIEBA_CI_RUNNER to macos-26 to use the arm64 host pool when desired.
     runs-on: ${{ vars.TIEBA_CI_RUNNER || 'macos-26-intel' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 

@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 import UIKit
 
@@ -1850,8 +1851,10 @@ final class TiebaPureUITests: XCTestCase {
     }
 
     func testHomeTabReselectDuringInFlightRefreshReturnsToTop() {
+        let refreshSignal = "dev.infinityf4p.tiebapure.uitest.refresh.\(UUID().uuidString)"
         let app = launchApp(
             scenario: "slowHomeRefresh",
+            additionalEnvironment: ["TIEBAPURE_FIXTURE_HOME_REFRESH_SIGNAL": refreshSignal],
             disableAnimations: false
         )
         let firstTitle = app.buttons["确定性主帖：回复筛选与媒体布局"]
@@ -1867,6 +1870,7 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(indicator.exists, "复现必须发生在请求仍未结束时")
         tabCoordinate.tap()
         XCTAssertTrue(waitForHittable(firstTitle, expected: true, timeout: 2), "刷新进行中再点首页，也应返回顶部")
+        XCTAssertEqual(notify_post(refreshSignal), 0, "通知离线夹具提交已等待的首页刷新")
         XCTAssertTrue(app.buttons["下拉刷新已更新"].waitForExistence(timeout: 25))
         XCTAssertTrue(indicator.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["重复的首页刷新请求"].exists, "连续点击应共用进行中的刷新请求")
@@ -2775,7 +2779,7 @@ final class TiebaPureUITests: XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .phone else {
             throw XCTSkip("三页回退截图覆盖 iPhone 紧凑导航；分栏另有专门用例。")
         }
-        let app = launchApp(scenario: "forumPinned")
+        let app = launchApp(scenario: "forumPinned", additionalArguments: ["UITEST_RELEASE_PREVIEW"])
         let recommendation = app.staticTexts["home-recommendation-header"]
         XCTAssertTrue(recommendation.waitForExistence(timeout: 8))
         XCTAssertEqual(recommendation.label, "推荐")
@@ -2804,6 +2808,12 @@ final class TiebaPureUITests: XCTestCase {
         let pinnedPost = app.buttons["默认折叠的置顶测试帖"]
         XCTAssertTrue(pinnedToggle.waitForExistence(timeout: 8))
         XCTAssertFalse(pinnedPost.exists)
+        let follow = app.buttons["forum-follow-button"]
+        XCTAssertTrue(waitForHittable(follow, expected: true, timeout: 6))
+        XCTAssertGreaterThanOrEqual(
+            follow.frame.minY, app.navigationBars.firstMatch.frame.maxY - 1,
+            "吧头关注按钮不能被导航栏遮挡"
+        )
         attachScreenshot(named: "redesign-forum-guest")
 
         XCTAssertTrue(scrollToHittable(pinnedToggle, in: forumScroll))

@@ -1,4 +1,5 @@
 #if DEBUG
+import Darwin
 import Foundation
 
 enum FixtureScenario: String {
@@ -38,6 +39,10 @@ enum FixtureScenario: String {
 struct FixtureTiebaAPI: TiebaAPIService {
     let scenario: FixtureScenario
     let delayNanoseconds: UInt64
+    // Only the offline screenshot walkthrough opts into these synthetic pixels.
+    private var releasePreview: Bool {
+        scenario == .forumPinned && ProcessInfo.processInfo.arguments.contains("UITEST_RELEASE_PREVIEW")
+    }
     private let state: FixtureRequestState
 
     init(scenario: FixtureScenario = .success, delayMilliseconds: Int = 0) {
@@ -58,7 +63,11 @@ struct FixtureTiebaAPI: TiebaAPIService {
             let requestNumber = await state.nextPersonalizedPageOneRequestNumber()
             guard requestNumber > 1 else { return Self.threads }
             if requestNumber == 2 {
-                try await Task.sleep(nanoseconds: 20_000_000_000)
+                if let signal = ProcessInfo.processInfo.environment["TIEBAPURE_FIXTURE_HOME_REFRESH_SIGNAL"] {
+                    try await waitForHomeRefreshSignal(named: signal)
+                } else {
+                    try await Task.sleep(nanoseconds: 20_000_000_000)
+                }
                 return [Self.refreshedThread]
             }
             var duplicate = Self.refreshedThread
@@ -73,6 +82,31 @@ struct FixtureTiebaAPI: TiebaAPIService {
             return requestNumber == 1 ? Self.threads : [Self.refreshedThread]
         }
         return page == 1 ? personalizedFixtureThreads : []
+    }
+
+    private func waitForHomeRefreshSignal(named signal: String) async throws {
+        var token: Int32 = 0
+        guard notify_register_check(signal, &token) == 0 else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        defer { notify_cancel(token) }
+
+        // The notification check token starts with an initial change. Drain
+        // it before waiting for the runner to observe and exercise the hold.
+        var changed: Int32 = 0
+        guard notify_check(token, &changed) == 0 else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(90))
+        while clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            guard notify_check(token, &changed) == 0 else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            if changed != 0 { return }
+        }
+        throw URLError(.timedOut)
     }
 
     func followedForums(account: Account) async throws -> [Forum] {
@@ -125,7 +159,7 @@ struct FixtureTiebaAPI: TiebaAPIService {
             copy.forumName = forumName
             return copy
         }
-        if scenario == .imageGesture {
+        if scenario == .imageGesture || releasePreview {
             fixtureThreads = threadsWithSyntheticMediaURLs(
                 fixtureThreads,
                 pathPrefix: "forum"
@@ -265,14 +299,14 @@ struct FixtureTiebaAPI: TiebaAPIService {
         }
         let scrollVariant = ProcessInfo.processInfo.environment["TIEBAPURE_SCROLL_FIXTURE_VARIANT"]
             ?? "mixed"
-        let imageFixtureHost = scenario == .imageGesture || scenario == .scrollPerformance
+        let imageFixtureHost = scenario == .imageGesture || scenario == .scrollPerformance || releasePreview
             ? "fixture-success.invalid"
             : "fixture.invalid"
         let longImage = ImageContent(
             thumbnailURL: URL(string: "https://\(imageFixtureHost)/long-image.png"),
             originalURL: URL(string: "https://\(imageFixtureHost)/long-image-original.png"),
-            width: 400,
-            height: 1_600,
+            width: releasePreview ? 900 : 400,
+            height: releasePreview ? 360 : 1_600,
             showOriginalButton: true
         )
         var mainBlocks: [ContentBlock] = usesVoicePlayback
@@ -767,6 +801,9 @@ struct FixtureTiebaAPI: TiebaAPIService {
     }
 
     private var personalizedFixtureThreads: [ThreadSummary] {
+        if releasePreview {
+            return threadsWithSyntheticMediaURLs(Self.threads, pathPrefix: "forum")
+        }
         switch scenario {
         case .imageGesture:
             return threadsWithSyntheticMediaURLs(Self.threads, pathPrefix: "home")

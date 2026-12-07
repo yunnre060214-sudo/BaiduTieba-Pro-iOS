@@ -612,6 +612,7 @@ final class InlineContentTextView: UITextView {
         textContainer.lineBreakMode = .byWordWrapping
         allowsTextSelection = false
         accessibilityIdentifier = nil
+        accessibilityLabel = nil
         accessibilityValue = nil
         appliedDisplayScale = 0
         appliedRenderID = nil
@@ -1068,6 +1069,7 @@ struct InlineContentText: UIViewRepresentable {
     var allowsLinkInteraction = true
     var allowsTextSelection = false
     var accessibilityIdentifier: String?
+    var accessibilityLabelText: String? = nil
     var onOpenUser: ((UserSummary) -> Void)?
     var onPlainTextTap: (() -> Void)?
     var emoticonImageProvider: (String) -> UIImage? = { code in
@@ -1147,6 +1149,7 @@ struct InlineContentText: UIViewRepresentable {
     func updateUIView(_ textView: InlineContentTextView, context: Context) {
         let rendered = renderedContent(using: context.coordinator)
         textView.accessibilityIdentifier = accessibilityIdentifier
+        textView.accessibilityLabel = accessibilityLabelText
         textView.accessibilityValue = rendered.accessibilityText
         textView.apply(
             attributedText: rendered.attributedString,

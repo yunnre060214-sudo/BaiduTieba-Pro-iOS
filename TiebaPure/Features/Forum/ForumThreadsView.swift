@@ -70,10 +70,7 @@ struct ForumThreadsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            forumThreadsScrollView
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        forumThreadsScrollView
         .navigationTitle(forum.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: searchIsActive) {
@@ -474,39 +471,36 @@ struct ForumThreadsView: View {
     }
 
     private var forumThreadsScrollView: some View {
-        GeometryReader { proxy in
-            let presentation = ForumPinnedPresentationPolicy.presentation(
-                threads: threads,
-                showsPinnedThreads: showsPinnedThreads
-            )
-            ScrollView {
-                VStack(spacing: 0) {
-                    forumHeader
-                    categoryPicker
+        let presentation = ForumPinnedPresentationPolicy.presentation(
+            threads: threads,
+            showsPinnedThreads: showsPinnedThreads
+        )
+        // Keep this as the navigation destination's scroll surface so iOS
+        // can account for the inline navigation bar in its top scroll inset.
+        return ScrollView {
+            VStack(spacing: 0) {
+                forumHeader
+                categoryPicker
 
-                    Divider()
+                Divider()
 
-                    forumThreadsContent(presentation: presentation)
-                }
-                .readableWidth()
-                .frame(maxWidth: .infinity)
-                .frame(
-                    minHeight: max(proxy.size.height + 1, 1),
-                    alignment: .top
-                )
-                .contentShape(Rectangle())
+                forumThreadsContent(presentation: presentation)
             }
-            .accessibilityIdentifier("forum-threads-scroll-view")
-            .shortPullRefresh(
-                isEnabled: didLoad && isLoading == false,
-                surface: .grouped,
-                accessibilityIdentifier: "forum-refresh-animation"
-            ) {
-                guard isLoading == false else { return }
-                await reload()
-            }
-            .background(TiebaPureTheme.ColorToken.readerGroupedBackground)
+            .readableWidth()
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .accessibilityIdentifier("forum-threads-scroll-view")
+        .shortPullRefresh(
+            isEnabled: didLoad && isLoading == false,
+            surface: .grouped,
+            accessibilityIdentifier: "forum-refresh-animation"
+        ) {
+            guard isLoading == false else { return }
+            await reload()
+        }
+        .background(TiebaPureTheme.ColorToken.readerGroupedBackground)
     }
 
     @ViewBuilder
