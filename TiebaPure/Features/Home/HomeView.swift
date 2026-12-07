@@ -5,6 +5,7 @@ struct HomeView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var contentSubmissionSettingsStore: ContentSubmissionSettingsStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.readingPreferences) private var readingPreferences
     let account: Account?
@@ -102,9 +103,23 @@ struct HomeView: View {
                 Button {
                     activeSearch = SearchRoute(keyword: "")
                 } label: {
-                    Image(systemName: "magnifyingglass")
+                    HStack(spacing: TiebaPureTheme.Spacing.xs) {
+                        Image(systemName: "magnifyingglass")
+                            .accessibilityHidden(true)
+                        if dynamicTypeSize.isAccessibilitySize == false {
+                            Text("搜索贴吧")
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, TiebaPureTheme.Spacing.sm)
+                    .padding(.vertical, 6)
+                    .background(TiebaPureTheme.ColorToken.readerSectionBand, in: Capsule())
+                    .minTouchTarget()
+                    .contentShape(Rectangle())
                 }
-                .minTouchTarget()
+                .buttonStyle(.plain)
                 .accessibilityLabel("搜索")
                 .accessibilityHint("打开单独的搜索页面")
                 .accessibilityIdentifier("home-search-button")
@@ -329,6 +344,8 @@ struct HomeView: View {
             .frame(height: 0)
             .id(HomeScrollTarget.top)
 
+        recommendationHeader
+
         if isLoading && didLoad == false {
             ReaderStateView.loading("正在加载帖子")
         } else if let errorMessage, threads.isEmpty {
@@ -347,7 +364,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, TiebaPureTheme.Spacing.lg)
         } else {
-            LazyVStack(spacing: TiebaPureTheme.Spacing.sm, pinnedViews: []) {
+            LazyVStack(spacing: 0) {
                 ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
                     ForumThreadRow(
                         thread: thread,
@@ -411,6 +428,12 @@ struct HomeView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("thread-row")
 
+                    if index < threads.count - 1 {
+                        TiebaPureTheme.ColorToken.readerGroupedBackground
+                            .frame(height: 6)
+                            .accessibilityHidden(true)
+                    }
+
                     if index == threads.count - 1, isLoading, didLoad {
                         ProgressView()
                             .padding(TiebaPureTheme.Spacing.md)
@@ -439,16 +462,34 @@ struct HomeView: View {
                     .minTouchTarget()
                     .accessibilityHint("加载下一页推荐帖子")
                     .padding(.horizontal, TiebaPureTheme.Spacing.md)
+                    .padding(.top, TiebaPureTheme.Spacing.sm)
                 }
 
                 Color.clear
                     .frame(height: 64)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, TiebaPureTheme.Spacing.sm)
-            .padding(.vertical, TiebaPureTheme.Spacing.sm)
             .readableWidth()
         }
+    }
+
+    private var recommendationHeader: some View {
+        Text("推荐")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+            .padding(.bottom, 4)
+            .overlay(alignment: .bottom) {
+                Capsule()
+                    .fill(TiebaPureTheme.ColorToken.primaryAccent)
+                    .frame(width: 16, height: 2)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, TiebaPureTheme.Spacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .readableWidth(alignment: .leading)
+            .background(Color(uiColor: .systemBackground))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("home-recommendation-header")
     }
 
     private var likeActionErrorIsPresented: Binding<Bool> {

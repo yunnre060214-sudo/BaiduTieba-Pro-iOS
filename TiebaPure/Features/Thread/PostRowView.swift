@@ -36,12 +36,15 @@ struct PostRowView: View {
     }
 
     var body: some View {
+        let showsSubpostPreview = !post.previewSubposts.isEmpty
+            || (post.subpostCount > 0 && onOpenSubposts != nil)
         let metadataPlacement = ThreadPostMetadataPlacement.resolve(
             isMainPost: isMainPost,
-            hasPreviewSubposts: post.previewSubposts.isEmpty == false
+            hasPreviewSubposts: showsSubpostPreview
         )
         ReaderCard(
             showsDivider: isMainPost == false,
+            contentTopPadding: isMainPost ? TiebaPureTheme.Spacing.md : TiebaPureTheme.Spacing.sm,
             contentBottomPadding: metadataPlacement.cardBottomPadding
         ) {
             VStack(
@@ -64,23 +67,22 @@ struct PostRowView: View {
                     onOpenUser: onOpenUser.map { open in { open(post.author) } }
                 )
 
-                VStack(alignment: .leading, spacing: ThreadReplyLayout.bodyStackSpacing) {
-                    if isMainPost, let threadTitle, threadTitle.isEmpty == false {
-                        InlineContentText(
-                            blocks: [.text(threadTitle)],
-                            style: .title,
-                            lineLimit: ThreadContentDisplayPolicy.detailLineLimit,
-                            readerFontSize: readingPreferences.fontSize,
-                            readerFontFamily: readingPreferences.fontFamily,
-                            readerLineSpacing: readingPreferences.lineSpacing,
-                            allowsLinkInteraction: false,
-                            allowsTextSelection: true,
-                            accessibilityIdentifier: "thread-main-title"
-                        )
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.bottom, TiebaPureTheme.Spacing.sm)
-                    }
+                if isMainPost, let threadTitle, threadTitle.isEmpty == false {
+                    InlineContentText(
+                        blocks: [.text(threadTitle)],
+                        style: .title,
+                        lineLimit: ThreadContentDisplayPolicy.detailLineLimit,
+                        readerFontSize: readingPreferences.fontSize,
+                        readerFontFamily: readingPreferences.fontFamily,
+                        readerLineSpacing: readingPreferences.lineSpacing,
+                        allowsLinkInteraction: false,
+                        allowsTextSelection: true,
+                        accessibilityIdentifier: "thread-main-title"
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
 
+                VStack(alignment: .leading, spacing: ThreadReplyLayout.bodyStackSpacing) {
                     ContentBlocksView(
                         blocks: post.blocks,
                         textStyle: isMainPost ? .body : .reply,
@@ -106,7 +108,7 @@ struct PostRowView: View {
                         placement: metadataPlacement
                     )
 
-                    if post.previewSubposts.isEmpty == false {
+                    if showsSubpostPreview {
                         SubpostPreviewView(
                             subposts: post.previewSubposts,
                             totalCount: post.subpostCount,
@@ -430,8 +432,8 @@ struct ThreadPostMetadataView: View {
                 if let onReply {
                     Button(action: onReply) {
                         Label("回复", systemImage: "bubble.left")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(TiebaPureTheme.ColorToken.primaryAccent)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .frame(
@@ -506,8 +508,9 @@ struct UserBadgesView: View {
                 .padding(.vertical, 2)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(TiebaPureTheme.ColorToken.readerTertiarySurface)
+                        .fill(Color(uiColor: .secondarySystemBackground))
                 )
+                .accessibilityLabel("第\(floor)楼")
         }
 
         if isThreadAuthor {
@@ -534,7 +537,7 @@ struct ThreadAuthorBadge: View {
     var body: some View {
         Text("楼主")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(.primary)
+            .foregroundStyle(TiebaPureTheme.ColorToken.primaryAccent)
             .lineLimit(1)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)

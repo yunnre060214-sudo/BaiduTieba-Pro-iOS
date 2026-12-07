@@ -1,12 +1,18 @@
-# TiebaPure-iOS
+# BaiduTieba-Pro-iOS
 
-[![iOS CI](https://github.com/infinityf4p/TiebaPure-iOS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/infinityf4p/TiebaPure-iOS/actions/workflows/ci.yml?query=branch%3Amain)
+[![iOS CI](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/actions/workflows/ci.yml?query=branch%3Amain)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/infinityf4p/TiebaPure-iOS)](https://github.com/infinityf4p/TiebaPure-iOS/releases/latest)
+[![Release](https://img.shields.io/github/v/release/yunnre060214-sudo/BaiduTieba-Pro-iOS)](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/latest)
 
-基于 SwiftUI 的第三方百度贴吧客户端，支持 iOS 16.4 及更高版本。
+基于 [infinityf4p/TiebaPure-iOS](https://github.com/infinityf4p/TiebaPure-iOS) 的非官方 SwiftUI 客户端分支，支持 iOS 16.4 及更高版本。
 
-## 截图
+## 设计
+
+<img src="docs/images/threadmark.svg" width="86" alt="原创图标：层叠的讨论卡和琥珀色提示点" />
+
+首页、吧内页和帖子详情沿用上游的数据与路由，重新组织推荐、吧头、分区和楼层。在可公开查阅的[中国区 App Store 介绍](https://apps.apple.com/cn/app/id477927812)里，吧页蓝色身份区和帖子作者、正文的布局可见；没有逐版本、逐像素对照。图标是本分支原创，未使用百度官方图标或客户端资源。
+
+## 上游界面存档
 
 <p align="center">
   <img src="docs/images/home-light.png" width="31%" alt="未登录访客首页" />
@@ -14,7 +20,7 @@
   <img src="docs/images/search-light.png" width="31%" alt="未登录访客搜索结果" />
 </p>
 
-<p align="center"><sub>未登录访客模式下的公开内容</sub></p>
+<p align="center"><sub>上游旧界面，供对照，不是本版效果图</sub></p>
 
 ## 功能
 
@@ -46,7 +52,7 @@
 
 ## 下载
 
-[Releases](https://github.com/infinityf4p/TiebaPure-iOS/releases/latest) 提供已发布版本的 **未签名** IPA，安装前需要使用自己的证书重新签名。
+[Releases](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/latest) 提供已发布版本的 **未签名** IPA，安装前需要使用自己的证书重新签名。
 
 ## 构建
 

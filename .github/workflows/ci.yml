@@ -76,6 +76,12 @@ jobs:
             -derivedDataPath "$DERIVED_DATA" \
             -parallel-testing-enabled NO \
             test \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testTiebaRedesignGuestHomeThreadForumFlow \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testThreadDetailShowsReplyControls \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeCommentAndLikeActionsAreInteractive \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testThreadLevelBadgeStaysOnOneLineAtAccessibilityXXXL \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testSubpostPreviewSeparatesRepliesWithoutExpandingOpenAllButton \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testForumListMediaOpensPreviewAndWholeRowOpensThread \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testLaunchShowsHomeWithoutLoginAndRootTabs \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectWithNormalAnimations \
             -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectFromDetailOnlyReturnsToFeed \
@@ -130,3 +136,61 @@ jobs:
           test -f "$APP/SwiftProtobuf-Apache-2.0.txt"
           grep -Fq 'Apache License' "$APP/SwiftProtobuf-Apache-2.0.txt"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$APP/Info.plist")" = true
+
+      - name: Package the verified device build
+        run: |
+          set -euo pipefail
+          app="$DERIVED_DATA/Build/Products/Release-iphoneos/TiebaPure.app"
+          /usr/bin/lipo -verify_arch arm64 "$app/TiebaPure"
+          /usr/bin/xcrun vtool -show-build "$app/TiebaPure" | grep -Eq 'platform +IOS$'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = 'Tieba Pro'
+          test -f "$app/Assets.car"
+          /usr/bin/xcrun assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/assets.json"
+          grep -q 'AppIcon' "$RUNNER_TEMP/assets.json" || test -f "$app/AppIcon60x60@2x.png"
+          v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          test -f "docs/releases/v$v.md"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$(awk '/CURRENT_PROJECT_VERSION:/ {print $2; exit}' project.yml)"
+          out="$RUNNER_TEMP/tieba-package"
+          mkdir -p "$out/Payload" "$RUNNER_TEMP/tieba-release"
+          ditto "$app" "$out/Payload/TiebaPure.app"
+          (cd "$out" && /usr/bin/zip -qry "$RUNNER_TEMP/tieba-release/Tieba-Pro-v$v-unsigned.ipa" Payload)
+          (cd "$RUNNER_TEMP/tieba-release" && shasum -a 256 *.ipa > SHA256SUMS.txt)
+      - name: Preserve the tested device package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tieba-pro-device
+          path: ${{ runner.temp }}/tieba-release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    # A PR never receives write permissions. Publish this release only on the target fork's main.
+    if: github.repository == 'yunnre060214-sudo/BaiduTieba-Pro-iOS' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: ci-ok
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tieba-pro-device
+          path: package
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: source
+          persist-credentials: false
+      - name: Publish versioned IPA and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: package
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          version=$(unzip -p Tieba-Pro-*-unsigned.ipa Payload/TiebaPure.app/Info.plist | python3 -c 'import sys,plistlib;print(plistlib.loads(sys.stdin.buffer.read())["CFBundleShortVersionString"])')
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "An existing release will not be replaced."
+            exit 0
+          fi
+          gh release create "$tag" "Tieba-Pro-$tag-unsigned.ipa" SHA256SUMS.txt --repo "$GH_REPO" --target "$GITHUB_SHA" --title "Tieba Pro $tag" --notes-file "../source/docs/releases/$tag.md" --latest

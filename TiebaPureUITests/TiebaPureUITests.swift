@@ -2771,6 +2771,61 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["首页"].waitForExistence(timeout: 5))
     }
 
+    func testTiebaRedesignGuestHomeThreadForumFlow() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            throw XCTSkip("三页回退截图覆盖 iPhone 紧凑导航；分栏另有专门用例。")
+        }
+        let app = launchApp(scenario: "forumPinned")
+        let recommendation = app.staticTexts["home-recommendation-header"]
+        XCTAssertTrue(recommendation.waitForExistence(timeout: 8))
+        XCTAssertEqual(recommendation.label, "推荐")
+        XCTAssertTrue(app.buttons["home-search-button"].exists)
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        let firstPost = app.buttons["确定性主帖：回复筛选与媒体布局"]
+        XCTAssertTrue(firstPost.waitForExistence(timeout: 8))
+        attachScreenshot(named: "redesign-home-guest")
+
+        firstPost.tap()
+        let detailScroll = app.scrollViews["thread-detail-scroll-view"]
+        XCTAssertTrue(detailScroll.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["thread-main-text"].waitForExistence(timeout: 8))
+        let forumEntry = app.navigationBars.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "测试吧")
+        ).firstMatch
+        XCTAssertTrue(waitForHittable(forumEntry, expected: true, timeout: 5))
+        attachScreenshot(named: "redesign-thread-guest")
+
+        forumEntry.tap()
+        let forumScroll = app.scrollViews["forum-threads-scroll-view"]
+        XCTAssertTrue(forumScroll.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["forum-identity-header"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["forum-category-latest-menu"].exists)
+        let pinnedToggle = app.buttons["forum-pinned-threads-toggle"]
+        let pinnedPost = app.buttons["默认折叠的置顶测试帖"]
+        XCTAssertTrue(pinnedToggle.waitForExistence(timeout: 8))
+        XCTAssertFalse(pinnedPost.exists)
+        attachScreenshot(named: "redesign-forum-guest")
+
+        XCTAssertTrue(scrollToHittable(pinnedToggle, in: forumScroll))
+        pinnedToggle.tap()
+        XCTAssertTrue(pinnedPost.waitForExistence(timeout: 5))
+        pinnedToggle.tap()
+        XCTAssertTrue(pinnedPost.waitForNonExistence(timeout: 5))
+
+        let nextPost = app.buttons["单张超宽图片布局"]
+        XCTAssertTrue(nextPost.waitForExistence(timeout: 8))
+        XCTAssertTrue(scrollToHittable(nextPost, in: forumScroll))
+        nextPost.tap()
+        XCTAssertTrue(detailScroll.waitForExistence(timeout: 8))
+
+        let backButton = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(waitForHittable(backButton, expected: true, timeout: 5))
+        backButton.tap()
+        XCTAssertTrue(detailScroll.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(forumScroll.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["首页"].exists)
+    }
+
     func testHomeThreadForumThreadBackReturnsToForum() {
         let app = launchApp()
         openFirstThread(in: app)
