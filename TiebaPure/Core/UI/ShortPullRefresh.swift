@@ -241,6 +241,7 @@ extension View {
                 surface: surface,
                 accessibilityIdentifier: accessibilityIdentifier,
                 programmaticRefreshToken: 0,
+                scrollToTopRequest: nil,
                 action: { _ in await action() }
             )
         )
@@ -255,6 +256,7 @@ extension View {
         surface: ShortPullRefreshSurface = .grouped,
         accessibilityIdentifier: String = "short-pull-refresh-indicator",
         programmaticRefreshToken: Int,
+        scrollToTopRequest: Int? = nil,
         action: @escaping (ShortPullRefreshSource) async -> Void
     ) -> some View {
         modifier(
@@ -263,6 +265,7 @@ extension View {
                 surface: surface,
                 accessibilityIdentifier: accessibilityIdentifier,
                 programmaticRefreshToken: programmaticRefreshToken,
+                scrollToTopRequest: scrollToTopRequest,
                 action: action
             )
         )
@@ -485,6 +488,7 @@ private struct ShortPullRefreshModifier: ViewModifier {
     let surface: ShortPullRefreshSurface
     let accessibilityIdentifier: String
     let programmaticRefreshToken: Int
+    let scrollToTopRequest: Int?
     let action: (ShortPullRefreshSource) async -> Void
 
     @State private var heldPullDistance: CGFloat = 0
@@ -506,6 +510,7 @@ private struct ShortPullRefreshModifier: ViewModifier {
                         ShortPullScrollViewPanObserver(
                             surfaceColor: surface.uiColor,
                             observesPan: usesModernScrollObservation,
+                            scrollToTopRequest: scrollToTopRequest,
                             onStateChange: handlePanChange
                         )
                         .accessibilityHidden(true)
@@ -895,12 +900,14 @@ private struct ShortPullRefreshModifier: ViewModifier {
 private struct ShortPullScrollViewPanObserver: UIViewRepresentable {
     let surfaceColor: UIColor
     let observesPan: Bool
+    let scrollToTopRequest: Int?
     let onStateChange: (UIGestureRecognizer.State, CGSize) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             surfaceColor: surfaceColor,
             observesPan: observesPan,
+            scrollToTopRequest: scrollToTopRequest,
             onStateChange: onStateChange
         )
     }
@@ -920,6 +927,7 @@ private struct ShortPullScrollViewPanObserver: UIViewRepresentable {
         context.coordinator.update(
             surfaceColor: surfaceColor,
             observesPan: observesPan,
+            scrollToTopRequest: scrollToTopRequest,
             onStateChange: onStateChange,
             from: uiView
         )
@@ -974,31 +982,62 @@ private struct ShortPullScrollViewPanObserver: UIViewRepresentable {
         private var attachmentRequestID: UInt = 0
         private var attachedHierarchyGeneration: UInt?
         private var lifecycleSentinel: ScrollLifecycleSentinel?
+        private var scrollToTopRequest: Int?
+        private var appliedScrollToTopRequest: Int?
 
         init(
             surfaceColor: UIColor,
             observesPan: Bool,
+            scrollToTopRequest: Int?,
             onStateChange: @escaping (UIGestureRecognizer.State, CGSize) -> Void
         ) {
             self.surfaceColor = surfaceColor
             self.observesPan = observesPan
+            self.scrollToTopRequest = scrollToTopRequest
+            self.appliedScrollToTopRequest = scrollToTopRequest
             self.onStateChange = onStateChange
         }
 
         func update(
             surfaceColor: UIColor,
             observesPan: Bool,
+            scrollToTopRequest: Int?,
             onStateChange: @escaping (UIGestureRecognizer.State, CGSize) -> Void,
             from view: AttachmentView
         ) {
             let observationModeChanged = self.observesPan != observesPan
             self.surfaceColor = surfaceColor
             self.observesPan = observesPan
+            self.scrollToTopRequest = scrollToTopRequest
             self.onStateChange = onStateChange
-            guard observationModeChanged || hasUsableAttachment(for: view) == false else {
-                return
+            if observationModeChanged || hasUsableAttachment(for: view) == false {
+                scheduleAttachment(from: view)
+            } else {
+                scheduleScrollToTopIfNeeded()
             }
-            scheduleAttachment(from: view)
+        }
+
+        private func scheduleScrollToTopIfNeeded() {
+            guard let request = scrollToTopRequest,
+                  appliedScrollToTopRequest != request,
+                  let scrollView = attachedScrollView,
+                  scrollView.window != nil else { return }
+
+            // UIKit's direct offset needs no SwiftUI child anchor. Apply it
+            // outside the representable update to avoid synchronously
+            // feeding UIKit scroll callbacks into an active SwiftUI graph.
+            DispatchQueue.main.async { [weak self, weak scrollView] in
+                guard let self, let scrollView, scrollView.window != nil,
+                      self.attachedScrollView === scrollView,
+                      self.scrollToTopRequest == request,
+                      self.appliedScrollToTopRequest != request else { return }
+                self.appliedScrollToTopRequest = request
+                let target = CGPoint(
+                    x: scrollView.contentOffset.x,
+                    y: -scrollView.adjustedContentInset.top
+                )
+                scrollView.setContentOffset(target, animated: false)
+            }
         }
 
         func scheduleAttachment(from view: AttachmentView) {
@@ -1061,6 +1100,7 @@ private struct ShortPullScrollViewPanObserver: UIViewRepresentable {
                     scrollView.backgroundColor = surfaceColor
                 }
                 updatePanObservation(on: recognizer)
+                scheduleScrollToTopIfNeeded()
                 return
             }
             panGestureRecognizer?.removeTarget(self, action: #selector(handlePan(_:)))
@@ -1075,6 +1115,7 @@ private struct ShortPullScrollViewPanObserver: UIViewRepresentable {
             scrollView.backgroundColor = surfaceColor
             updatePanObservation(on: recognizer)
             installLifecycleSentinelIfNeeded(on: scrollView)
+            scheduleScrollToTopIfNeeded()
         }
 
         private func updatePanObservation(on recognizer: UIPanGestureRecognizer) {

@@ -2784,7 +2784,9 @@ final class TiebaPureUITests: XCTestCase {
             throw XCTSkip("三页回退截图覆盖 iPhone 紧凑导航；分栏另有专门用例。")
         }
         let app = launchApp(scenario: "forumPinned", additionalArguments: ["UITEST_RELEASE_PREVIEW"])
-        let recommendation = app.staticTexts["home-recommendation-header"]
+        let recommendation = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label == %@", "home-recommendation-header", "推荐")
+        ).firstMatch
         XCTAssertTrue(recommendation.waitForExistence(timeout: 8))
         XCTAssertEqual(recommendation.label, "推荐")
         XCTAssertTrue(app.buttons["home-search-button"].exists)
@@ -2812,13 +2814,13 @@ final class TiebaPureUITests: XCTestCase {
         let pinnedPost = app.buttons["默认折叠的置顶测试帖"]
         XCTAssertTrue(pinnedToggle.waitForExistence(timeout: 8))
         XCTAssertFalse(pinnedPost.exists)
+        attachScreenshot(named: "redesign-forum-guest")
         let follow = app.buttons["forum-follow-button"]
         XCTAssertTrue(waitForHittable(follow, expected: true, timeout: 6))
         XCTAssertGreaterThanOrEqual(
             follow.frame.minY, app.navigationBars.firstMatch.frame.maxY - 1,
             "吧头关注按钮不能被导航栏遮挡"
         )
-        attachScreenshot(named: "redesign-forum-guest")
 
         XCTAssertTrue(scrollToHittable(pinnedToggle, in: forumScroll))
         pinnedToggle.tap()
@@ -3701,6 +3703,33 @@ final class TiebaPureUITests: XCTestCase {
         let app = launchApp(scenario: "subpostReference")
         openFirstThread(in: app)
 
+        func assertLiveProfileName(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+            let profileScreen = app.descendants(matching: .any)["user-profile-screen"]
+            XCTAssertTrue(profileScreen.waitForExistence(timeout: 8), file: file, line: line)
+
+            // The name is a selectable UITextView, not necessarily a StaticText
+            // in XCTest. Assert the exact identity of the visible profile header.
+            let profileHeaders = app.descendants(matching: .any)
+                .matching(identifier: "user-profile-name")
+            let expectedHeader = profileHeaders.matching(NSPredicate(
+                format: "label == %@ OR value == %@", expected, expected
+            )).firstMatch
+            if expectedHeader.waitForExistence(timeout: 8),
+               waitForHittable(expectedHeader, expected: true, timeout: 5) {
+                return
+            }
+
+            let observed = profileHeaders.allElementsBoundByIndex.map {
+                "label=\($0.label), value=\(String(describing: $0.value)), hittable=\($0.isHittable)"
+            }
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "profile-name-hierarchy-\(expected)"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+            attachScreenshot(named: "profile-name-mismatch-\(expected)")
+            XCTFail("主页标题应为「\(expected)」，实际：\(observed)", file: file, line: line)
+        }
+
         XCTAssertTrue(waitForElement(named: "查看全部4条回复", in: app, maxSwipes: 20))
         let authorLink = app.links["合成内容作者"].firstMatch
         XCTAssertTrue(authorLink.waitForExistence(timeout: 5))
@@ -3715,16 +3744,15 @@ final class TiebaPureUITests: XCTestCase {
         attachScreenshot(named: "fixture-subpost-preview-two-native-links")
 
         authorLink.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["user-profile-screen"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["合成内容作者"].waitForExistence(timeout: 5))
+        assertLiveProfileName("合成内容作者")
         app.navigationBars["用户主页"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["更多"].waitForExistence(timeout: 5))
 
         let restoredReplyTargetLink = app.links["被回复用户"]
         XCTAssertTrue(restoredReplyTargetLink.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitForHittable(restoredReplyTargetLink, expected: true, timeout: 5))
         restoredReplyTargetLink.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["user-profile-screen"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["被回复用户"].waitForExistence(timeout: 5))
+        assertLiveProfileName("被回复用户")
     }
 
     func testSubpostPreviewLayoutRemainsStableAfterProfileRoundTrip() {
