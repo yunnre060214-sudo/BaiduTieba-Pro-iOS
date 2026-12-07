@@ -409,6 +409,7 @@ struct ThreadDetailView: View {
         showsInlineRefreshAnimation = false
         pendingInitialPostID = initialPostID
         pendingInitialDestination = initialDestination
+        isReplyDestinationTargetReady = false
         savedReadingPosition = nil
         didResolveSavedReadingPosition = false
         isResumingReadingPosition = false
@@ -629,11 +630,17 @@ struct ThreadDetailView: View {
             .background(Color(uiColor: .systemBackground))
             .id(ThreadDetailScrollTarget.replies)
             .onAppear {
+                // Ordinary thread opens (including newly published threads)
+                // do not target the reply header and need no layout state write.
+                guard pendingInitialDestination == .replies,
+                      !isReplyDestinationTargetReady else { return }
                 isReplyDestinationTargetReady = true
                 requestInitialDestinationScrollIfReady()
             }
             .onDisappear {
-                isReplyDestinationTargetReady = false
+                if isReplyDestinationTargetReady {
+                    isReplyDestinationTargetReady = false
+                }
             }
         }
     }
@@ -1527,6 +1534,7 @@ struct ThreadDetailView: View {
         guard pendingInitialDestination == .replies,
               isReplyDestinationTargetReady else { return }
         pendingInitialDestination = nil
+        isReplyDestinationTargetReady = false
         proxy.scrollTo(ThreadDetailScrollTarget.replies, anchor: .top)
     }
 

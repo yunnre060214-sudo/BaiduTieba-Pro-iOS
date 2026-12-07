@@ -6,6 +6,7 @@ struct ForumThreadsView: View {
     @Environment(\.readerSplitOpenThread) private var readerSplitOpenThread
     @Environment(\.isReaderSplitListColumn) private var isReaderSplitListColumn
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let account: Account?
@@ -47,6 +48,7 @@ struct ForumThreadsView: View {
     @State private var pendingSubmissionRouteID: UUID?
     @State private var submissionNavigationGeneration = 0
     @State private var submissionNavigationTask: Task<Void, Never>?
+    @State private var needsPostSubmissionRefresh = false
 
     init(
         account: Account?,
@@ -144,6 +146,7 @@ struct ForumThreadsView: View {
             pendingSubmissionForumID = nil
             pendingSubmissionAccount = nil
             pendingSubmissionRouteID = nil
+            needsPostSubmissionRefresh = false
             cancelSocialRequests()
             forumMembership = nil
             forumActionError = nil
@@ -250,7 +253,13 @@ struct ForumThreadsView: View {
                   SocialRelationshipState.sameForum(change.forum, forum) else { return }
             isUpdatingForumFollow = change.isPending
         }
-        .onAppear { navigationSourceLifecycle.didAppear() }
+        .onAppear {
+            navigationSourceLifecycle.didAppear()
+            if needsPostSubmissionRefresh {
+                needsPostSubmissionRefresh = false
+                Task { await reload() }
+            }
+        }
         .onDisappear {
             guard navigationSourceLifecycle.shouldTearDown(
                 isPresentingLocalDestination: activeSearch != nil
@@ -267,28 +276,14 @@ struct ForumThreadsView: View {
     }
 
     private var forumHeader: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.sm) {
-                    forumIdentity
-                    forumFollowButton
-                }
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TiebaPureTheme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: TiebaPureTheme.Spacing.sm))
+        return layout {
+            forumIdentity
                 .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: TiebaPureTheme.Spacing.sm) {
-                        forumIdentity
-                            .fixedSize(horizontal: true, vertical: false)
-                        Spacer(minLength: 0)
-                        forumFollowButton
-                    }
-                    VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.sm) {
-                        forumIdentity
-                        forumFollowButton
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+            forumFollowButton
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(TiebaPureTheme.Spacing.md)
         .background(alignment: .trailing) {
@@ -442,7 +437,7 @@ struct ForumThreadsView: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 45, alignment: .leading)
         .padding(.horizontal, TiebaPureTheme.Spacing.md)
         .background(TiebaPureTheme.ColorToken.readerSecondarySurface)
         .accessibilityElement(children: .contain)
@@ -466,7 +461,8 @@ struct ForumThreadsView: View {
             .font(.subheadline.weight(isSelected ? .bold : .medium))
             .foregroundStyle(isSelected ? Color.primary : Color.secondary)
             .padding(.horizontal, TiebaPureTheme.Spacing.xs)
-            .frame(minWidth: 60, minHeight: 41)
+            // Leave one point of margin for fractional accessibility frames.
+            .frame(minWidth: 60, minHeight: 42)
 
             Capsule()
                 .fill(isSelected ? TiebaPureTheme.ColorToken.primaryAccent : Color.clear)
@@ -904,14 +900,24 @@ struct ForumThreadsView: View {
         submissionNavigationGeneration += 1
         let generation = submissionNavigationGeneration
         submissionNavigationTask = Task { @MainActor in
-            guard composerRoute == nil else { return }
-            await reload()
             guard Task.isCancelled == false,
                   generation == submissionNavigationGeneration,
                   account?.sessionIdentity == submittedAccount.sessionIdentity,
                   composerRoute == nil else { return }
+            let showsThreadAlongsideForum = horizontalSizeClass == .regular
+                && (openThreadInParent != nil || (isReaderSplitListColumn && readerSplitOpenThread != nil))
+
+            // Use the confirmed receipt after dismissal instead of inserting a
+            // refreshed row and pushing while the navigation hierarchy settles.
+            // A background list on iPhone refreshes when the reader returns.
+            needsPostSubmissionRefresh = showsThreadAlongsideForum == false
             openThread(threadID: receipt.threadID, forumID: submittedForumID ?? forum.id)
-            submissionNavigationTask = nil
+            if showsThreadAlongsideForum {
+                await reload()
+            }
+            if generation == submissionNavigationGeneration {
+                submissionNavigationTask = nil
+            }
         }
     }
 

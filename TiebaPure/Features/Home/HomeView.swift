@@ -364,7 +364,10 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, TiebaPureTheme.Spacing.lg)
         } else {
-            LazyVStack(spacing: 0) {
+            LazyVStack(spacing: 6) {
+                // Keep one direct child per thread. Variable sibling counts make
+                // lazy layout enumerate offscreen rows to resolve child indices,
+                // including during a scroll-to-top or pagination transition.
                 ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
                     ForumThreadRow(
                         thread: thread,
@@ -427,18 +430,12 @@ struct HomeView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("thread-row")
+                }
 
-                    if index < threads.count - 1 {
-                        TiebaPureTheme.ColorToken.readerGroupedBackground
-                            .frame(height: 6)
-                            .accessibilityHidden(true)
-                    }
-
-                    if index == threads.count - 1, isLoading, didLoad {
-                        ProgressView()
-                            .padding(TiebaPureTheme.Spacing.md)
-                            .accessibilityLabel("正在加载更多帖子")
-                    }
+                if isLoading, didLoad {
+                    ProgressView()
+                        .padding(TiebaPureTheme.Spacing.md)
+                        .accessibilityLabel("正在加载更多帖子")
                 }
 
                 if let errorMessage {
@@ -705,6 +702,7 @@ struct HomeView: View {
     }
 
     private func requestLoadMoreIfNeeded(currentIndex: Int, totalCount: Int) {
+        guard hasMore, errorMessage == nil else { return }
         guard PaginationPrefetchPolicy.shouldLoadMore(
             currentIndex: currentIndex,
             totalCount: totalCount

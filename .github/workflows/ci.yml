@@ -18,9 +18,7 @@ env:
   DERIVED_DATA: /tmp/TiebaPureDerivedData
 
 jobs:
-  # Keep one stable check name for branch protection. This follows the common
-  # open-source client pattern: tests, a small UI smoke set, and a release build.
-  ci-ok:
+  device:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -61,63 +59,6 @@ jobs:
             test "$load_commands" = LC_LOAD_WEAK_DYLIB
           done
 
-      - name: Reset simulator for UI smoke tests
-        run: |
-          source scripts/ci-simulator.sh
-          udid="$(ci_reset_simulator "$SIMULATOR_UDID" "$(ci_iphone_device_type)" 'TiebaPure CI UI')"
-          test -n "$udid"
-          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
-
-      - name: Fixture UI smoke tests
-        run: |
-          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
-            -configuration Debug \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
-            -derivedDataPath "$DERIVED_DATA" \
-            -resultBundlePath "$RUNNER_TEMP/PhoneFlow.xcresult" \
-            -parallel-testing-enabled NO \
-            test \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testTiebaRedesignGuestHomeThreadForumFlow \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testThreadDetailShowsReplyControls \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeCommentAndLikeActionsAreInteractive \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testThreadLevelBadgeStaysOnOneLineAtAccessibilityXXXL \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testSubpostPreviewSeparatesRepliesWithoutExpandingOpenAllButton \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testForumListMediaOpensPreviewAndWholeRowOpensThread \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testLaunchShowsHomeWithoutLoginAndRootTabs \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectWithNormalAnimations \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectFromDetailOnlyReturnsToFeed \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectFromSearchOnlyReturnsToFeed \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testHomeTabReselectDuringInFlightRefreshReturnsToTop \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testSearchResultRoutesToMatchedReply \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testForumLatestMenuSwitchesReplyPublishAndFeaturedCategories \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanToggleProfileFollowState \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testOwnProfileFollowingCountTracksNestedUnfollow \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanUnfollowForumAndOpenFollowerList \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testFullScreenImageOffersDownloadAndTapReturnsToSource \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanAcknowledgeComposeRiskSaveDraftAndPublishThread \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testLoggedInUserCanReplyToFloorAndReturnsToUpdatedSubpostList \
-            -retry-tests-on-failure -test-iterations 2 \
-            -test-repetition-relaunch-enabled YES
-
-      - name: Reset simulator for iPad layout test
-        run: |
-          source scripts/ci-simulator.sh
-          udid="$(ci_reset_simulator "$SIMULATOR_UDID" "$(ci_ipad_device_type)" 'TiebaPure CI iPad')"
-          test -n "$udid"
-          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
-
-      - name: iPad split layout smoke test
-        run: |
-          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
-            -configuration Debug \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
-            -derivedDataPath "$DERIVED_DATA" \
-            -parallel-testing-enabled NO \
-            test \
-            -only-testing:TiebaPureUITests/TiebaPureUITests/testIPadLandscapeReaderListUsesAvailableWidth \
-            -retry-tests-on-failure -test-iterations 2 \
-            -test-repetition-relaunch-enabled YES
-
       - name: Release build and bundled notices
         run: |
           xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
@@ -156,9 +97,118 @@ jobs:
           ditto "$app" "$out/Payload/TiebaPure.app"
           (cd "$out" && /usr/bin/zip -qry "$RUNNER_TEMP/tieba-release/Tieba-Pro-v$v-unsigned.ipa" Payload)
           (cd "$RUNNER_TEMP/tieba-release" && shasum -a 256 *.ipa > SHA256SUMS.txt)
-      - name: Export the three guest fixture previews
+
+      - name: Preserve the tested device package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tieba-pro-device
+          path: ${{ runner.temp }}/tieba-release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  phone:
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [navigation, community]
+    name: iPhone / ${{ matrix.lane }}
+    runs-on: macos-26
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Boot iPhone simulator
+        run: |
+          source scripts/ci-simulator.sh
+          if [ -z "$(ci_runtime_id)" ]; then
+            echo "::error::The macos-26 image does not contain the pinned iOS runtime."
+            exit 1
+          fi
+          udid="$(ci_create_simulator "$(ci_iphone_device_type)" 'TiebaPure CI')"
+          test -n "$udid"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Run guest and signed-in fixture checks
+        env:
+          LANE: ${{ matrix.lane }}
         run: |
           set -euo pipefail
+          # Capture a fixture app main-thread sample only when one instance
+          # stays alive unusually long. No signed-in device or live service.
+          mkdir -p "$RUNNER_TEMP/tieba-stalls"
+          (
+            previous=""
+            ticks=0
+            while sleep 30; do
+              app_pid=$(pgrep -x TiebaPure | head -n 1 || true)
+              if [[ -n "$app_pid" && "$previous" == "$app_pid" ]]; then
+                ticks=$((ticks + 1))
+                if [[ "$ticks" == 3 || "$ticks" == 5 ]]; then
+                  sample "$app_pid" 2 10 -file "$RUNNER_TEMP/tieba-stalls/$app_pid-$ticks.txt" > /dev/null 2>&1 || true
+                fi
+              else
+                previous="$app_pid"
+                ticks=0
+              fi
+            done
+          ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          case "$LANE" in
+            navigation) tests=(
+              testTiebaRedesignGuestHomeThreadForumFlow
+              testHomeCommentAndLikeActionsAreInteractive
+              testLaunchShowsHomeWithoutLoginAndRootTabs
+              testHomeTabReselectWithNormalAnimations
+              testHomeTabReselectFromDetailOnlyReturnsToFeed
+              testHomeTabReselectFromSearchOnlyReturnsToFeed
+              testHomeTabReselectDuringInFlightRefreshReturnsToTop
+              testSearchResultRoutesToMatchedReply
+              testFullScreenImageOffersDownloadAndTapReturnsToSource
+              testLongNamePublicUserProfileFitsInDarkMode
+            ) ;;
+            community) tests=(
+              testThreadDetailShowsReplyControls
+              testThreadLevelBadgeStaysOnOneLineAtAccessibilityXXXL
+              testSubpostPreviewSeparatesRepliesWithoutExpandingOpenAllButton
+              testForumListMediaOpensPreviewAndWholeRowOpensThread
+              testForumLatestMenuSwitchesReplyPublishAndFeaturedCategories
+              testLoggedInUserCanToggleProfileFollowState
+              testOwnProfileFollowingCountTracksNestedUnfollow
+              testLoggedInUserCanUnfollowForumAndOpenFollowerList
+              testLoggedInUserCanAcknowledgeComposeRiskSaveDraftAndPublishThread
+              testLoggedInUserCanReplyToFloorAndReturnsToUpdatedSubpostList
+              testSubpostPreviewAuthorAndReplyTargetOpenIndependentProfiles
+            ) ;;
+            *) exit 2 ;;
+          esac
+          filters=()
+          for test in "${tests[@]}"; do filters+=("-only-testing:TiebaPureUITests/TiebaPureUITests/$test"); done
+          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath "$RUNNER_TEMP/PhoneFlow.xcresult" \
+            -parallel-testing-enabled NO \
+            test \
+            "${filters[@]}" \
+            -retry-tests-on-failure -test-iterations 2 \
+            -test-repetition-relaunch-enabled YES
+
+      - name: Preserve fixture hang diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ui-stall-${{ matrix.lane }}
+          path: ${{ runner.temp }}/tieba-stalls/*.txt
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Export the three guest fixture previews
+        if: always() && matrix.lane == 'navigation' && !cancelled()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tieba-release"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/PhoneFlow.xcresult" --output-path "$RUNNER_TEMP/attachments"
           python3 - <<'PYTHON'
           import json, os, pathlib, shutil, subprocess
@@ -180,13 +230,56 @@ jobs:
                       saved.add(name)
           print('Guest screenshots exported:', ', '.join(sorted(saved)))
           PYTHON
-      - name: Preserve the tested device package
+
+      - name: Preserve guest preview screenshots
+        if: always() && matrix.lane == 'navigation' && !cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: tieba-pro-device
+          name: tieba-pro-previews
           path: ${{ runner.temp }}/tieba-release/*
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
+
+  tablet:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Boot iPad simulator
+        run: |
+          source scripts/ci-simulator.sh
+          if [ -z "$(ci_runtime_id)" ]; then
+            echo "::error::The macos-26 image does not contain the pinned iOS runtime."
+            exit 1
+          fi
+          udid="$(ci_create_simulator "$(ci_ipad_device_type)" 'TiebaPure CI')"
+          test -n "$udid"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: iPad split layout smoke test
+        run: |
+          xcodebuild -project TiebaPure.xcodeproj -scheme TiebaPure \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -parallel-testing-enabled NO \
+            test \
+            -only-testing:TiebaPureUITests/TiebaPureUITests/testIPadLandscapeReaderListUsesAvailableWidth \
+            -retry-tests-on-failure -test-iterations 2 \
+            -test-repetition-relaunch-enabled YES
+
+  ci-ok:
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [device, phone, tablet]
+    steps:
+      - name: Require all three test lanes
+        env:
+          DEVICE: ${{ needs.device.result }}
+          PHONE: ${{ needs.phone.result }}
+          TABLET: ${{ needs.tablet.result }}
+        run: test "$DEVICE/$PHONE/$TABLET" = success/success/success
 
   publish:
     # A PR never receives write permissions. Publish this release only on the target fork's main.
@@ -198,7 +291,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: tieba-pro-device
+          pattern: tieba-pro-*
+          merge-multiple: true
           path: package
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
