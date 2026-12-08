@@ -3681,6 +3681,29 @@ final class TiebaPureUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["thread-subpost-metadata"].exists)
     }
 
+    func testSubpostImagesOpenGalleryFromPreviewAndFullReplyList() {
+        let app = launchApp(scenario: "subpostImages")
+        openFirstThread(in: app)
+        let second = "subpost-preview-image-3091-1"
+        XCTAssertTrue(waitForElement(named: second, in: app, maxSwipes: 12))
+        let thumbnail = app.buttons[second]
+        thumbnail.tap()
+        let pager = app.descendants(matching: .any)["full-screen-image-pager"]
+        let indicator = app.staticTexts["image-page-indicator"]
+        XCTAssertTrue(pager.waitForExistence(timeout: 8))
+        XCTAssertTrue(indicator.waitForExistence(timeout: 8))
+        XCTAssertEqual(indicator.label, "第2张，共3张")
+        pager.tap()
+        XCTAssertTrue(waitForElement(named: "查看全部2条回复", in: app, maxSwipes: 6))
+        app.buttons["查看全部2条回复"].tap()
+        XCTAssertTrue(app.navigationBars["2楼的回复(2条)"].waitForExistence(timeout: 8))
+        let firstFull = "subpost-full-image-3091-0-0"
+        XCTAssertTrue(waitForElement(named: firstFull, in: app, maxSwipes: 6))
+        app.buttons[firstFull].tap()
+        XCTAssertTrue(pager.waitForExistence(timeout: 8))
+        XCTAssertEqual(indicator.label, "第1张，共3张")
+    }
+
     func testSubpostPreviewSeparatesRepliesWithoutExpandingOpenAllButton() {
         let app = launchApp(scenario: "subpostReference")
         openFirstThread(in: app)

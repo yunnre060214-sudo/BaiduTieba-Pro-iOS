@@ -26,7 +26,7 @@ enum PostMapper {
             return code.isEmpty ? [] : [.emoticon(code: code)]
         case 3, 20:
             let size = parseSize(content.bsize, fallbackWidth: content.width, fallbackHeight: content.height)
-            let thumbnailURL = url(firstNonEmpty(
+            let thumbnailURL = firstImageURL(
                 content.cdnSrc,
                 content.cdnSrcActive,
                 content.bigCdnSrc,
@@ -34,14 +34,16 @@ enum PostMapper {
                 content.dynamic,
                 content.src,
                 content.originSrc
-            ))
-            let originalURL = url(firstNonEmpty(
+            )
+            let originalURL = firstImageURL(
                 content.originSrc,
                 content.bigCdnSrc,
                 content.bigSrc,
                 content.cdnSrc,
-                content.src
-            ))
+                content.src,
+                content.cdnSrcActive,
+                content.dynamic
+            )
             guard thumbnailURL != nil || originalURL != nil else { return [] }
             return [.image(ImageContent(
                 thumbnailURL: thumbnailURL,
@@ -270,6 +272,10 @@ enum PostMapper {
             return Int(proto.postZan.zanNum)
         }
         return Int(proto.zan.num)
+    }
+
+    private static func firstImageURL(_ candidates: String...) -> URL? {
+        candidates.lazy.compactMap { TiebaURL.image($0) }.first
     }
 
     private static func url(_ value: String?) -> URL? {

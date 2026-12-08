@@ -256,6 +256,7 @@ jobs:
               testThreadDetailShowsReplyControls
               testThreadLevelBadgeStaysOnOneLineAtAccessibilityXXXL
               testSubpostPreviewSeparatesRepliesWithoutExpandingOpenAllButton
+              testSubpostImagesOpenGalleryFromPreviewAndFullReplyList
               testForumListMediaOpensPreviewAndWholeRowOpensThread
               testForumLatestMenuSwitchesReplyPublishAndFeaturedCategories
               testLoggedInUserCanToggleProfileFollowState

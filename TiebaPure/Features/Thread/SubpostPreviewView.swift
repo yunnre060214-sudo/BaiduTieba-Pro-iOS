@@ -92,6 +92,36 @@ struct SubpostInlineRow: View {
     var onOpenUser: ((UserSummary) -> Void)?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.xs) {
+            replyText
+            let images = subpost.blocks.compactMap { block -> ImageContent? in
+                guard case let .image(image) = block else { return nil }
+                return image
+            }
+            if !images.isEmpty {
+                HStack(alignment: .top, spacing: TiebaPureTheme.Spacing.xs) {
+                    ForEach(0..<min(images.count, 2), id: \.self) { index in
+                        ImageViewer(
+                            image: images[index],
+                            galleryImages: images,
+                            galleryIndex: index,
+                            accessibilityIdentifier: "subpost-preview-image-\(subpost.id)-\(index)"
+                        )
+                        .frame(width: 68)
+                    }
+                    if images.count > 2 {
+                        Text("+\(images.count - 2)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("另有\(images.count - 2)张图片")
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var replyText: some View {
         InlineContentText(
             blocks: subpost.blocks,
             style: .subpost,

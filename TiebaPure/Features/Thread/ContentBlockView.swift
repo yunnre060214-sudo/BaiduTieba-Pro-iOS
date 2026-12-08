@@ -36,6 +36,7 @@ struct ContentBlocksView: View {
     var inlineAccessibilityIdentifier: String?
     var onOpenUser: ((UserSummary) -> Void)?
     var onPlainTextTap: (() -> Void)?
+    var imageAccessibilityPrefix: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.sm) {
@@ -101,7 +102,10 @@ struct ContentBlocksView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 case let .media(mediaBlocks):
-                    MediaBlocksView(blocks: mediaBlocks)
+                    MediaBlocksView(
+                        blocks: mediaBlocks,
+                        imageAccessibilityPrefix: imageAccessibilityPrefix.map { "\($0)-\(group.id)" }
+                    )
                 case let .voice(voice):
                     if ThreadContentDisplayPolicy.maximumNumberOfLines(for: lineLimit) == 0 {
                         VoicePlaybackControl(voice: voice)
@@ -1749,6 +1753,7 @@ private struct InlineContentGroup: Identifiable {
 
 private struct MediaBlocksView: View {
     let blocks: [ContentBlock]
+    let imageAccessibilityPrefix: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: TiebaPureTheme.Spacing.sm) {
@@ -1758,7 +1763,9 @@ private struct MediaBlocksView: View {
                     ImageViewer(
                         image: image,
                         galleryImages: imageContents,
-                        galleryIndex: imageIndex(for: offset)
+                        galleryIndex: imageIndex(for: offset),
+                        accessibilityIdentifier: imageAccessibilityPrefix.map { "\($0)-\(offset)" }
+                            ?? "thread-inline-image"
                     )
                 case let .video(video):
                     VideoPlayerView(video: video)

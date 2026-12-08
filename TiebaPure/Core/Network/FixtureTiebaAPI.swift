@@ -17,6 +17,7 @@ enum FixtureScenario: String {
     case textClipping
     case largeLikeCount
     case subpostReference
+    case subpostImages
     case imageGesture
     case privateProfile
     case profileManagement
@@ -373,6 +374,8 @@ struct FixtureTiebaAPI: TiebaAPIService {
             replySubposts = Self.largeLikeCountSubpostFixtures
         case .subpostReference:
             replySubposts = Self.referenceSubpostFixtures
+        case .subpostImages:
+            replySubposts = Self.imageSubpostFixtures
         default:
             replySubposts = Self.subpostFixtures
         }
@@ -444,6 +447,8 @@ struct FixtureTiebaAPI: TiebaAPIService {
             fixtureSubposts = Self.largeLikeCountSubpostFixtures
         case .subpostReference:
             fixtureSubposts = Self.referenceSubpostFixtures
+        case .subpostImages:
+            fixtureSubposts = Self.imageSubpostFixtures
         default:
             fixtureSubposts = Self.subpostFixtures
         }
@@ -1025,6 +1030,24 @@ struct FixtureTiebaAPI: TiebaAPIService {
             createdAt: Date(timeIntervalSince1970: 1_700_000_600)
         )
     ]
+
+    private static let imageSubpostFixtures: [Subpost] = {
+        let pictures = (0..<3).flatMap { index -> [ContentBlock] in
+            var picture = Tieba_PbContent()
+            picture.type = index == 1 ? 20 : 3
+            picture.cdnSrc = index == 1 ? "unavailable" : ""
+            picture.cdnSrcActive = "https://fixture-success.invalid/subpost-\(index)-thumb.png"
+            picture.originSrc = "https://fixture-success.invalid/subpost-\(index)-original.png"
+            picture.bsize = "320,240"
+            return PostMapper.blocks(from: picture)
+        }
+        return [
+            Subpost(id: 3091, floor: 1, author: author, blocks: pictures,
+                    createdAt: Date(timeIntervalSince1970: 1_700_000_300), likeCount: 0),
+            Subpost(id: 3092, floor: 2, author: author, blocks: [.text("无图的楼中楼回复")],
+                    createdAt: Date(timeIntervalSince1970: 1_700_000_360), likeCount: 0)
+        ]
+    }()
 
     static let subpostFixtures = [
         Subpost(id: 3001, floor: 1, author: author, ipAddress: "广东", blocks: [.text("楼中楼合成回复一")], createdAt: Date(timeIntervalSince1970: 1_700_000_300), likeCount: 1),

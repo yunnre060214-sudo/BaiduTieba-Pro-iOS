@@ -3475,7 +3475,8 @@ private struct SubpostRowView: View {
                         readerLineSpacing: readingPreferences.lineSpacing,
                         inlineAccessibilityIdentifier: "thread-subpost-text",
                         onOpenUser: onOpenUser,
-                        onPlainTextTap: onReply
+                        onPlainTextTap: onReply,
+                        imageAccessibilityPrefix: "subpost-full-image-\(subpost.id)"
                     )
                     ThreadPostMetadataView(
                         createdAt: subpost.createdAt,
