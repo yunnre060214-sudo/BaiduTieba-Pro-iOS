@@ -14,7 +14,7 @@
 
 ## 本版界面预览
 
-以下截图来自 iPhone 模拟器的游客流程，使用离线合成帖子，不包含真实用户资料：[首页](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.0/preview-home.png) · [吧内页](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.0/preview-forum.png) · [帖子详情](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.0/preview-thread.png)。
+以下截图来自 iPhone 模拟器的游客流程，使用离线合成帖子，不包含真实用户资料：[首页](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.1/preview-home.png) · [吧内页](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.1/preview-forum.png) · [帖子详情](https://github.com/yunnre060214-sudo/BaiduTieba-Pro-iOS/releases/download/v1.5.1/preview-thread.png)。
 
 ## 上游界面存档
 
@@ -32,7 +32,7 @@
 
 - 首页推荐、进吧、吧内列表，「最新 / 精华」分类，可按回复时间或发帖时间排序
 - 搜索主题与回复，吧内搜索
-- 帖子详情、楼中楼、图片缩放与保存、视频播放
+- 帖子详情、楼中楼（预览和完整回复列表均可点图）、图片缩放与保存、视频播放
 
 **登录后**
 
