@@ -2,6 +2,27 @@ import XCTest
 @testable import TiebaPure
 
 final class ContentMappingTests: XCTestCase {
+    func testSubpostImageFallsBackToUsableVariantsAndKeepsBodyOrder() {
+        var text = Tieba_PbContent()
+        text.text = "看图"
+        var image = Tieba_PbContent()
+        image.type = 20
+        image.cdnSrc = "unavailable"
+        image.originSrc = "file:///missing.png"
+        image.cdnSrcActive = "//imgsa.baidu.com/subpost-thumb.jpg"
+        var unusable = Tieba_PbContent()
+        unusable.type = 3
+        unusable.src = "unavailable"
+        let blocks = PostMapper.subpostBlocks(from: [text, image, unusable], usersByID: [:])
+        XCTAssertEqual(blocks.count, 2)
+        XCTAssertEqual(blocks.first, .text("看图"))
+        guard let last = blocks.last, case let .image(mapped) = last else {
+            return XCTFail("楼中楼图片不应因前序地址无效而丢失")
+        }
+        XCTAssertEqual(mapped.thumbnailURL?.absoluteString, "https://imgsa.baidu.com/subpost-thumb.jpg")
+        XCTAssertEqual(mapped.originalURL, mapped.thumbnailURL)
+    }
+
     func testContentBlocksAreEquatable() {
         let a = ContentBlock.text("hello")
         let b = ContentBlock.text("hello")

@@ -9,6 +9,7 @@ struct ImageViewer: View {
     let image: ImageContent
     let galleryImages: [ImageContent]
     let galleryIndex: Int
+    private let accessibilityIdentifier: String
 
     @State private var inlineLoadState: TiebaRemoteImageLoadState = .empty
     @State private var inlineRetryTrigger = 0
@@ -20,11 +21,13 @@ struct ImageViewer: View {
     init(
         image: ImageContent,
         galleryImages: [ImageContent]? = nil,
-        galleryIndex: Int = 0
+        galleryIndex: Int = 0,
+        accessibilityIdentifier: String = "thread-inline-image"
     ) {
         self.image = image
         self.galleryImages = galleryImages ?? [image]
         self.galleryIndex = galleryIndex
+        self.accessibilityIdentifier = accessibilityIdentifier
         let identity = Self.sourceIdentity(for: image)
         previewSourceIdentity = identity
         _previewSource = StateObject(
@@ -42,7 +45,7 @@ struct ImageViewer: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("thread-inline-image")
+                .accessibilityIdentifier(accessibilityIdentifier)
                 .accessibilityLabel(inlineAccessibilityLabel)
                 .accessibilityHint(inlineAccessibilityHint)
                 .accessibilityAction {
